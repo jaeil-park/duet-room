@@ -1475,6 +1475,9 @@ const CHAT_PAGE = `<!doctype html>
           }
         }
         bubble.addEventListener("click", function () {
+          // A drag-to-select ends with a click; re-rendering here would
+          // rebuild the DOM and drop the selection, so leave it alone.
+          if (hasTextSelection()) return;
           openActionsId = openActionsId === message.id ? null : message.id;
           renderMessages(true);
         });
@@ -1633,6 +1636,15 @@ const CHAT_PAGE = `<!doctype html>
           : '"' + filter.value + '" 검색 결과 · ' + messages.length + "개";
       }
       el("filter-clear").addEventListener("click", function () { setFilter(null); });
+
+      // True while the user has text selected inside the message list.
+      function hasTextSelection() {
+        var sel = window.getSelection ? window.getSelection() : null;
+        if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
+        if (!String(sel).trim()) return false;
+        var node = sel.anchorNode;
+        return !!(node && messagesEl.contains(node));
+      }
 
       function renderMessages(keepScroll) {
         var nearBottom = isNearBottom();
@@ -1866,7 +1878,12 @@ const CHAT_PAGE = `<!doctype html>
             me ? me.id + ":" + (me.isAdmin ? 1 : 0) : "",
             dateKey(new Date())
           ].join("|");
-          if (initial || changed || signature !== lastRenderSignature) {
+          var needsRender = initial || changed || signature !== lastRenderSignature;
+          // Don't rebuild under an active text selection (it would be
+          // lost); clearing the signature forces a render on a later poll.
+          if (needsRender && !initial && hasTextSelection()) {
+            lastRenderSignature = null;
+          } else if (needsRender) {
             lastRenderSignature = signature;
             renderMessages(!initial);
             if (initial) scrollToBottom();
