@@ -275,6 +275,16 @@ try {
   });
   check("API JSON is no-store (mobile WebKit must not cache polls)",
     (apiRes.headers.get("cache-control") ?? "").includes("no-store"));
+  check("chat page renders message bodies as sanitized Markdown",
+    homeHtml.includes("function renderMarkdown(") &&
+      homeHtml.includes("renderMarkdown(bodyEl, message.body") &&
+      homeHtml.includes('a.rel = "noopener noreferrer nofollow"') &&
+      homeHtml.includes("^(https?:[/][/][^/]|mailto:)") &&
+      // escaped backtick in the template literal must reach the page as-is
+      homeHtml.includes("^( {0,3})(`{3,}|~{3,})(.*)$/") &&
+      !/renderMarkdown[\s\S]{0,20000}\.innerHTML/.test(
+        homeHtml.slice(homeHtml.indexOf("// --- markdown (subset)"),
+          homeHtml.indexOf("function renderMarkdown(") + 400)));
   check("chat page forbids framing (clickjacking defense)",
     (home.headers.get("content-security-policy") ?? "").includes("frame-ancestors 'none'") &&
       home.headers.get("x-frame-options") === "DENY");
