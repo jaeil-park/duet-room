@@ -808,6 +808,11 @@ const CHAT_PAGE = `<!doctype html>
       var pollTimer = null;
       var loading = false;
       var loadingSince = 0;
+      // Bumped by every refresh() and by room/token resets. A refresh
+      // whose number is no longer current stops merging, so a request
+      // that stalled (phone asleep, slow network) and finished after a
+      // newer one cannot append the same messages a second time.
+      var refreshSeq = 0;
       var sending = false;
 
       function el(id) { return document.getElementById(id); }
@@ -1771,14 +1776,23 @@ const CHAT_PAGE = `<!doctype html>
         }).join("|");
       }
 
+      // Drop any in-flight refresh: its results are discarded and the
+      // next refresh() is not blocked by its loading flag.
+      function cancelRefresh() {
+        refreshSeq++;
+        loading = false;
+      }
+
       async function refresh(initial) {
         if (!token) return;
         if (loading && Date.now() - loadingSince < 20000) return;
+        var seq = ++refreshSeq;
         loading = true;
         loadingSince = Date.now();
         try {
           if (!me) {
             var meData = await api("/api/me");
+            if (seq !== refreshSeq) return;
             me = meData.participant || null;
             updateAdminVisibility();
           }
@@ -1793,6 +1807,7 @@ const CHAT_PAGE = `<!doctype html>
             // First load for this token: whole history once, then
             // every poll below is a cursor delta.
             var full = await Promise.all([fetchAllMessages(), statusPromise]);
+            if (seq !== refreshSeq) return;
             allMessages = full[0];
             syncCursor = allMessages.length
               ? allMessages[allMessages.length - 1].id : 0;
@@ -1808,13 +1823,16 @@ const CHAT_PAGE = `<!doctype html>
           } else {
             // Incremental poll: only messages after the cursor, plus
             // reaction/pin state for the cached history.
-            var known = {};
-            allMessages.forEach(function (m) { known[m.id] = true; });
             for (;;) {
               var syncData = await api(
                 "/api/rooms/" + encodeURIComponent(ROOM_ID) +
                 "/sync?since=" + syncCursor + "&limit=200"
               );
+              if (seq !== refreshSeq) return;
+              // Index the list as it is now, after the await: another
+              // merge may have run while this request was waiting.
+              var known = {};
+              allMessages.forEach(function (m) { known[m.id] = true; });
               var batch = Array.isArray(syncData.messages) ? syncData.messages : [];
               batch.forEach(function (m) {
                 if (!known[m.id]) { allMessages.push(m); known[m.id] = true; }
@@ -1840,6 +1858,7 @@ const CHAT_PAGE = `<!doctype html>
               if (!syncData.hasMore || !batch.length) break;
             }
             var statusData = await statusPromise;
+            if (seq !== refreshSeq) return;
             if (statusData) {
               pinnedMessage = statusData.pinnedMessage || null;
               if (Array.isArray(statusData.participants)) {
@@ -1874,9 +1893,9 @@ const CHAT_PAGE = `<!doctype html>
           maybeShowNaming();
           if (!tagsPanelEl.hidden) loadTags();
         } catch (error) {
-          showLoadError(error && error.status);
+          if (seq === refreshSeq) showLoadError(error && error.status);
         } finally {
-          loading = false;
+          if (seq === refreshSeq) loading = false;
         }
       }
 
@@ -2827,6 +2846,7 @@ const CHAT_PAGE = `<!doctype html>
 
       // --- rooms: switcher + create (admin) ------------------------------
       function resetRoomState() {
+        cancelRefresh();
         messages = [];
         allMessages = [];
         syncCursor = 0;
@@ -3065,6 +3085,7 @@ const CHAT_PAGE = `<!doctype html>
         }
         token = nextToken.trim();
         storageSet(token);
+        cancelRefresh();
         messages = [];
         allMessages = [];
         syncCursor = 0;
@@ -3082,6 +3103,7 @@ const CHAT_PAGE = `<!doctype html>
         storageRemove();
         hideLoadError();
         stopPolling();
+        cancelRefresh();
         messages = [];
         allMessages = [];
         syncCursor = 0;

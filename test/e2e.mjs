@@ -217,6 +217,13 @@ try {
     try { new Function(code); } catch { scriptsParse = false; }
   }
   check("served inline scripts parse", scriptsParse);
+  // A refresh that stalled (phone asleep) and answered after a newer
+  // one must not append the same messages again: stale refreshes are
+  // dropped by sequence number and the merge re-indexes after await.
+  check("stale refresh results are dropped (no duplicate messages)",
+    homeHtml.includes("var seq = ++refreshSeq;") &&
+      homeHtml.includes("if (seq !== refreshSeq) return;") &&
+      homeHtml.includes("function cancelRefresh()"));
   // Composer Enter must insert a newline, not send: no Enter-to-submit
   // handler may be served (the @-mention popup Enter-to-pick stays).
   check("composer Enter inserts a newline instead of sending",
