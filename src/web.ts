@@ -283,6 +283,46 @@ const CHAT_PAGE = `<!doctype html>
       color: var(--accent); font-weight: 750;
     }
     .mention-me { background: rgba(254, 229, 0, 0.55); color: #6b5700; }
+    .md-body > :first-child { margin-top: 0; }
+    .md-body > :last-child { margin-bottom: 0; }
+    .md-body .md-text + .md-text { margin-top: 6px; }
+    .md-body .md-heading { margin: 8px 0 3px; font-weight: 800; line-height: 1.35; }
+    .md-body .md-h1 { font-size: 1.2em; }
+    .md-body .md-h2 { font-size: 1.12em; }
+    .md-body .md-h3 { font-size: 1.05em; }
+    .md-body .md-list { margin: 4px 0; padding-left: 1.45em; white-space: normal; }
+    .md-body .md-list .md-list { margin: 2px 0; }
+    .md-body .md-list li + li { margin-top: 2px; }
+    .md-body .md-li-body { white-space: pre-wrap; }
+    .md-body .md-task-item { list-style: none; margin-left: -1.2em; display: flex; gap: 5px; flex-wrap: wrap; }
+    .md-body .md-task-item > .md-li-body { flex: 1; min-width: 0; }
+    .md-body .md-task-item > .md-list { flex-basis: 100%; }
+    .md-body .md-task-done + .md-li-body { color: var(--muted); text-decoration: line-through; }
+    .md-body .md-quote {
+      margin: 5px 0; padding: 2px 0 2px 10px;
+      border-left: 3px solid rgba(31, 41, 51, 0.25); color: #45545f;
+    }
+    .md-body code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "D2Coding", monospace;
+    }
+    .md-body .md-inline-code {
+      padding: 1px 5px; border-radius: 5px;
+      background: rgba(31, 41, 51, 0.08); font-size: 0.9em;
+    }
+    .md-body .md-code {
+      margin: 6px 0; padding: 8px 10px; border-radius: 8px;
+      background: rgba(31, 41, 51, 0.07); font-size: 13px; line-height: 1.45;
+      white-space: pre; overflow-x: auto; overflow-wrap: normal;
+    }
+    .md-body .md-hr { margin: 8px 0; border: 0; border-top: 1px solid rgba(31, 41, 51, 0.18); }
+    .md-body .md-link { color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }
+    .md-body .md-table-wrap { margin: 6px 0; overflow-x: auto; }
+    .md-body .md-table { border-collapse: collapse; font-size: 13px; white-space: normal; }
+    .md-body .md-table th, .md-body .md-table td {
+      padding: 4px 8px; border: 1px solid rgba(31, 41, 51, 0.15);
+      text-align: left; vertical-align: top;
+    }
+    .md-body .md-table th { background: rgba(31, 41, 51, 0.05); font-weight: 750; }
     .message-row.mentioned-me .bubble {
       background: #fff6cf;
       box-shadow: inset 3px 0 0 #f5c400, 0 1px 2px rgba(31, 41, 51, 0.08);
@@ -1085,10 +1125,11 @@ const CHAT_PAGE = `<!doctype html>
         return null;
       }
 
-      // Render message body with clickable #hashtag chips and highlighted
-      // @mention chips (text nodes only, never innerHTML, so message text
-      // cannot inject markup).
-      function renderBody(container, body) {
+      // Render a plain text run with clickable #hashtag chips and
+      // highlighted @mention chips (text nodes only, never innerHTML, so
+      // message text cannot inject markup). renderMarkdown calls this for
+      // the text between Markdown syntax.
+      function renderInlineText(container, body) {
         var entries = mentionEntries();
         var i = 0;
         var textStart = 0;
@@ -1138,7 +1179,496 @@ const CHAT_PAGE = `<!doctype html>
           i++;
         }
         flushText(body.length);
-        if (!container.childNodes.length) container.textContent = body;
+      }
+
+      // --- markdown (subset) -------------------------------------------
+      // Message bodies render a chat-sized Markdown subset: **bold**,
+      // *italic*, ~~strike~~, \`code\`, fenced code, # headings, lists
+      // (nested, ordered, [ ] tasks), > quotes, tables, --- rules and
+      // links. Built from DOM nodes only (createElement + text nodes,
+      // never innerHTML), so message text cannot inject markup. Links
+      // allow http(s)/mailto only and open in a new tab with noopener.
+      // Plain runs keep their exact line breaks and still get the
+      // @mention / #hashtag chips from renderInlineText.
+      var MD_BT = String.fromCharCode(96);
+      var MD_BSL = String.fromCharCode(92);
+      var MD_ESCAPABLE = "!#$%&()*+,-./:;<=>?@[]^_{|}~" + '"' + "'" + MD_BT + MD_BSL;
+      var MD_LIST_RE = /^( *)([-*+]|[0-9]{1,3}[.)])( +(.*)|)$/;
+      var MD_HEADING_RE = /^ {0,3}(#{1,6}) +(.*?)(?: +#+)? *$/;
+      var MD_HR_RE = /^ {0,3}(?:(?:- *){3,}|(?:[*] *){3,}|(?:_ *){3,})$/;
+      var MD_QUOTE_RE = /^ {0,3}> ?(.*)$/;
+      var MD_FENCE_RE = /^( {0,3})(\`{3,}|~{3,})(.*)$/;
+      var MD_TABLE_SEP_RE = /^ *[|]? *:?-+:? *([|] *:?-+:? *)*[|]? *$/;
+
+      function mdIsBlank(line) { return !line || !line.trim(); }
+      function mdIndentWidth(line) {
+        var n = 0;
+        while (n < line.length && (line[n] === " " || line.charCodeAt(n) === 9)) n++;
+        return n;
+      }
+      function mdSafeUrl(url) {
+        var u = String(url || "").trim();
+        if (!u || /[ <>"]/.test(u)) return "";
+        for (var k = 0; k < u.length; k++) {
+          if (u.charCodeAt(k) < 32 || u.charCodeAt(k) === 127) return "";
+        }
+        return /^(https?:[/][/][^/]|mailto:)/i.test(u) ? u : "";
+      }
+      function mdLink(container, href, label, labelIsMarkdown) {
+        var a = document.createElement("a");
+        a.className = "md-link";
+        a.href = href;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer nofollow";
+        if (labelIsMarkdown) renderInline(a, label, true);
+        else a.textContent = label;
+        a.addEventListener("click", function (event) { event.stopPropagation(); });
+        container.appendChild(a);
+      }
+      function mdTableSplit(line) {
+        var s = line.trim();
+        if (s[0] === "|") s = s.slice(1);
+        if (s.length && s[s.length - 1] === "|" && s[s.length - 2] !== MD_BSL) s = s.slice(0, -1);
+        var cells = [];
+        var cur = "";
+        var inCode = false;
+        for (var k = 0; k < s.length; k++) {
+          var c = s[k];
+          if (c === MD_BSL && s[k + 1] === "|") { cur += "|"; k++; continue; }
+          if (c === MD_BT) inCode = !inCode;
+          if (c === "|" && !inCode) { cells.push(cur.trim()); cur = ""; continue; }
+          cur += c;
+        }
+        cells.push(cur.trim());
+        return cells;
+      }
+
+      // Find the closing delimiter for an emphasis-like run that opened
+      // at index \`from\` (content starts there). -1 when there is none.
+      function mdFindClose(text, from, delim) {
+        var j = from;
+        while (j < text.length) {
+          if (text[j] === MD_BSL) { j += 2; continue; }
+          if (text[j] === MD_BT) {
+            var run = 1;
+            while (text[j + run] === MD_BT) run++;
+            var closeAt = text.indexOf(text.substr(j, run), j + run);
+            j = closeAt < 0 ? j + run : closeAt + run;
+            continue;
+          }
+          if (text[j] === delim[0]) {
+            // Look at the whole run (e.g. "***") so a nested ** inside
+            // *italic* is not mistaken for its closing *.
+            var r = 0;
+            while (text[j + r] === delim[0]) r++;
+            var prevOk = j > from && text[j - 1] !== " " && text[j - 1] !== "\\n";
+            var afterOk = !(delim[0] === "_" && isWordChar(text[j + r]));
+            if (prevOk && afterOk) {
+              if (delim.length === 1 && r % 2 === 1) return j + r - 1;
+              if (delim.length === 2 && r >= 2) return j + r - 2;
+            }
+            j += r;
+            continue;
+          }
+          j++;
+        }
+        return -1;
+      }
+
+      function renderInline(container, text, insideLink) {
+        var i = 0;
+        var plainStart = 0;
+        function flush(until) {
+          if (until <= plainStart) return;
+          // Inside a link label chips (buttons) would nest in <a>: keep text.
+          if (insideLink) container.appendChild(document.createTextNode(text.slice(plainStart, until)));
+          else renderInlineText(container, text.slice(plainStart, until));
+        }
+        function wrap(tag, cls, inner) {
+          var node = document.createElement(tag);
+          if (cls) node.className = cls;
+          renderInline(node, inner, insideLink);
+          container.appendChild(node);
+        }
+        while (i < text.length) {
+          var ch = text[i];
+          var next = text[i + 1];
+          if (ch === MD_BSL && next && MD_ESCAPABLE.indexOf(next) >= 0) {
+            flush(i);
+            container.appendChild(document.createTextNode(next));
+            i += 2; plainStart = i;
+            continue;
+          }
+          if (ch === MD_BT) {
+            var run = 1;
+            while (text[i + run] === MD_BT) run++;
+            var fence = text.substr(i, run);
+            var end = text.indexOf(fence, i + run);
+            while (end >= 0 && text[end + run] === MD_BT) {
+              var skip = end;
+              while (text[skip] === MD_BT) skip++;
+              end = text.indexOf(fence, skip);
+            }
+            if (end >= 0) {
+              var codeText = text.slice(i + run, end).replace(/\\n/g, " ");
+              if (codeText.length > 2 && codeText[0] === " " && codeText[codeText.length - 1] === " ") {
+                codeText = codeText.slice(1, -1);
+              }
+              if (codeText.length) {
+                flush(i);
+                var code = document.createElement("code");
+                code.className = "md-inline-code";
+                code.textContent = codeText;
+                container.appendChild(code);
+                i = end + run; plainStart = i;
+                continue;
+              }
+            }
+            i += run;
+            continue;
+          }
+          if ((ch === "*" || ch === "_" || ch === "~") && next === ch) {
+            var delim2 = ch + ch;
+            var openOk = text[i + 2] && text[i + 2] !== " " && text[i + 2] !== "\\n" &&
+              !(ch === "_" && isWordChar(text[i - 1]));
+            if (openOk) {
+              var close2 = mdFindClose(text, i + 2, delim2);
+              if (close2 > i + 2) {
+                flush(i);
+                wrap(ch === "~" ? "del" : "strong", "", text.slice(i + 2, close2));
+                i = close2 + 2; plainStart = i;
+                continue;
+              }
+            }
+            i += 2;
+            continue;
+          }
+          if (ch === "*" || ch === "_") {
+            var openOk1 = next && next !== " " && next !== "\\n" &&
+              !(ch === "_" && isWordChar(text[i - 1]));
+            if (openOk1) {
+              var close1 = mdFindClose(text, i + 1, ch);
+              if (close1 > i + 1) {
+                flush(i);
+                wrap("em", "", text.slice(i + 1, close1));
+                i = close1 + 1; plainStart = i;
+                continue;
+              }
+            }
+            i++;
+            continue;
+          }
+          if (ch === "[" && !insideLink) {
+            var depth = 0;
+            var k = i;
+            var labelEnd = -1;
+            for (; k < text.length; k++) {
+              if (text[k] === MD_BSL) { k++; continue; }
+              if (text[k] === "[") depth++;
+              else if (text[k] === "]") { depth--; if (depth === 0) { labelEnd = k; break; } }
+              else if (text[k] === "\\n" && text[k + 1] === "\\n") break;
+            }
+            if (labelEnd > i + 1 && text[labelEnd + 1] === "(") {
+              var pdepth = 0;
+              var urlEnd = -1;
+              for (k = labelEnd + 1; k < text.length; k++) {
+                if (text[k] === "(") pdepth++;
+                else if (text[k] === ")") { pdepth--; if (pdepth === 0) { urlEnd = k; break; } }
+                else if (text[k] === "\\n") break;
+              }
+              if (urlEnd > 0) {
+                var target = text.slice(labelEnd + 2, urlEnd).trim();
+                if (target[0] === "<" && target.indexOf(">") > 0) {
+                  target = target.slice(1, target.indexOf(">"));
+                } else {
+                  target = target.split(" ")[0];
+                }
+                var safe = mdSafeUrl(target);
+                if (safe) {
+                  flush(i);
+                  mdLink(container, safe, text.slice(i + 1, labelEnd), true);
+                  i = urlEnd + 1; plainStart = i;
+                  continue;
+                }
+              }
+            }
+            i++;
+            continue;
+          }
+          if (ch === "<" && !insideLink) {
+            var gt = text.indexOf(">", i);
+            var inside = gt > 0 ? text.slice(i + 1, gt) : "";
+            var safeAuto = inside && mdSafeUrl(inside);
+            if (safeAuto) {
+              flush(i);
+              mdLink(container, safeAuto, inside.replace(/^mailto:/i, ""), false);
+              i = gt + 1; plainStart = i;
+              continue;
+            }
+            i++;
+            continue;
+          }
+          if ((ch === "h" || ch === "H") && !insideLink && !/[A-Za-z0-9]/.test(text[i - 1] || "") &&
+              /^https?:[/][/][^ ]/i.test(text.substr(i, 9))) {
+            var stop = i;
+            while (stop < text.length && text.charCodeAt(stop) > 32 && text[stop] !== "<") stop++;
+            // Trailing punctuation belongs to the sentence, not the URL
+            // (a ")" stays when the URL itself opened one).
+            while (stop > i) {
+              var last = text[stop - 1];
+              if (".,;:!?'\\"*_~".indexOf(last) >= 0) { stop--; continue; }
+              if (last === ")") {
+                var seg = text.slice(i, stop);
+                if (seg.split("(").length < seg.split(")").length) { stop--; continue; }
+              }
+              break;
+            }
+            var href = mdSafeUrl(text.slice(i, stop));
+            if (href) {
+              flush(i);
+              mdLink(container, href, text.slice(i, stop), false);
+              i = stop; plainStart = i;
+              continue;
+            }
+          }
+          i++;
+        }
+        flush(text.length);
+      }
+
+      // Plain text runs between blocks keep their own line breaks; only
+      // the blank lines that merely separate them from a block go.
+      function mdTextRun(container, lines) {
+        var a = 0;
+        var b = lines.length;
+        while (a < b && mdIsBlank(lines[a])) a++;
+        while (b > a && mdIsBlank(lines[b - 1])) b--;
+        if (a >= b) return;
+        var div = document.createElement("div");
+        div.className = "md-text";
+        renderInline(div, lines.slice(a, b).join("\\n"), false);
+        container.appendChild(div);
+      }
+
+      function mdIsTableStart(lines, i) {
+        return lines[i].indexOf("|") >= 0 && i + 1 < lines.length &&
+          lines[i + 1].indexOf("-") >= 0 && MD_TABLE_SEP_RE.test(lines[i + 1]) &&
+          (lines[i + 1].indexOf("|") >= 0 || lines[i].trim()[0] === "|");
+      }
+      function mdBlockStart(lines, i) {
+        var line = lines[i];
+        return MD_FENCE_RE.test(line) || MD_HEADING_RE.test(line) || MD_HR_RE.test(line) ||
+          MD_QUOTE_RE.test(line) || (MD_LIST_RE.test(line) && mdIndentWidth(line) < 4 &&
+            (MD_LIST_RE.exec(line)[4] || "").length > 0) ||
+          mdIsTableStart(lines, i);
+      }
+
+      function mdRenderList(container, lines, start) {
+        var stack = [];
+        var i = start;
+        var pending = null; // { li, lines }
+        function flushItem() {
+          if (!pending) return;
+          var raw = pending.lines.join("\\n");
+          var task = /^\\[([ xX])\\] +/.exec(raw);
+          if (task) {
+            var box = document.createElement("span");
+            box.className = "md-task" + (task[1] === " " ? "" : " md-task-done");
+            box.textContent = task[1] === " " ? "☐" : "☑";
+            pending.li.appendChild(box);
+            pending.li.classList.add("md-task-item");
+            raw = raw.slice(task[0].length);
+          }
+          var body = document.createElement("div");
+          body.className = "md-li-body";
+          renderInline(body, raw, false);
+          pending.li.appendChild(body);
+          pending = null;
+        }
+        function newList(ordered, num, indent, contentIndent, parent) {
+          var list = document.createElement(ordered ? "ol" : "ul");
+          list.className = "md-list";
+          if (ordered && num !== 1) list.setAttribute("start", String(num));
+          parent.appendChild(list);
+          var level = { list: list, ordered: ordered, indent: indent,
+            contentIndent: contentIndent, lastLi: null };
+          stack.push(level);
+          return level;
+        }
+        while (i < lines.length) {
+          var line = lines[i];
+          var m = MD_LIST_RE.exec(line);
+          if (m && (m[4] || "").length > 0 || (m && stack.length)) {
+            var indent = m[1].length;
+            var ordered = /[0-9]/.test(m[2]);
+            var num = ordered ? parseInt(m[2], 10) : 1;
+            var gap = m[3] ? m[3].length - (m[4] || "").length : 1;
+            var contentIndent = indent + m[2].length + (gap > 4 ? 1 : gap);
+            flushItem();
+            while (stack.length && indent < stack[stack.length - 1].indent) stack.pop();
+            var top = stack[stack.length - 1];
+            if (!top) {
+              top = newList(ordered, num, indent, contentIndent, container);
+            } else if (indent > top.indent && top.lastLi) {
+              top = newList(ordered, num, indent, contentIndent, top.lastLi);
+            } else if (indent === top.indent && top.ordered !== ordered) {
+              stack.pop();
+              var parentLevel = stack[stack.length - 1];
+              top = newList(ordered, num, indent, contentIndent,
+                parentLevel && parentLevel.lastLi ? parentLevel.lastLi : container);
+            }
+            var li = document.createElement("li");
+            top.list.appendChild(li);
+            top.lastLi = li;
+            top.contentIndent = contentIndent;
+            pending = { li: li, lines: [m[4] || ""] };
+            i++;
+            continue;
+          }
+          if (mdIsBlank(line)) {
+            var n = i + 1;
+            while (n < lines.length && mdIsBlank(lines[n])) n++;
+            if (n < lines.length && stack.length &&
+                (MD_LIST_RE.test(lines[n]) && (MD_LIST_RE.exec(lines[n])[4] || "").length > 0 ||
+                 mdIndentWidth(lines[n]) >= stack[0].contentIndent)) {
+              i = n;
+              continue;
+            }
+            break;
+          }
+          if (pending && mdIndentWidth(line) > 0 && !mdBlockStart(lines, i)) {
+            pending.lines.push(line.trim());
+            i++;
+            continue;
+          }
+          break;
+        }
+        flushItem();
+        return i;
+      }
+
+      function mdRenderBlocks(container, lines, depth) {
+        var i = 0;
+        var run = [];
+        function endRun() {
+          if (run.length) mdTextRun(container, run);
+          run = [];
+        }
+        while (i < lines.length) {
+          var line = lines[i];
+          var fence = MD_FENCE_RE.exec(line);
+          if (fence && !(fence[2][0] === MD_BT && fence[3].indexOf(MD_BT) >= 0)) {
+            endRun();
+            var marker = fence[2];
+            var codeLines = [];
+            i++;
+            while (i < lines.length) {
+              var t = lines[i].trim();
+              if (t.length >= marker.length && t[0] === marker[0] &&
+                  t.split(marker[0]).join("") === "") { i++; break; }
+              codeLines.push(lines[i]);
+              i++;
+            }
+            var pre = document.createElement("pre");
+            pre.className = "md-code";
+            var code = document.createElement("code");
+            code.textContent = codeLines.join("\\n");
+            pre.appendChild(code);
+            container.appendChild(pre);
+            continue;
+          }
+          var heading = MD_HEADING_RE.exec(line);
+          if (heading && heading[2]) {
+            endRun();
+            var h = document.createElement("div");
+            h.className = "md-heading md-h" + heading[1].length;
+            renderInline(h, heading[2], false);
+            container.appendChild(h);
+            i++;
+            continue;
+          }
+          if (MD_HR_RE.test(line)) {
+            endRun();
+            var hr = document.createElement("hr");
+            hr.className = "md-hr";
+            container.appendChild(hr);
+            i++;
+            continue;
+          }
+          if (MD_QUOTE_RE.test(line) && depth < 4) {
+            endRun();
+            var quoted = [];
+            while (i < lines.length && MD_QUOTE_RE.test(lines[i])) {
+              quoted.push(MD_QUOTE_RE.exec(lines[i])[1]);
+              i++;
+            }
+            var bq = document.createElement("blockquote");
+            bq.className = "md-quote";
+            mdRenderBlocks(bq, quoted, depth + 1);
+            container.appendChild(bq);
+            continue;
+          }
+          var item = MD_LIST_RE.exec(line);
+          // Like CommonMark, an ordered list only interrupts a running
+          // paragraph when it starts at 1 ("12. 20 회의" stays text).
+          if (item && (item[4] || "").length > 0 && mdIndentWidth(line) < 4 &&
+              (!/[0-9]/.test(item[2]) || parseInt(item[2], 10) === 1 ||
+               !run.length || mdIsBlank(run[run.length - 1]))) {
+            endRun();
+            i = mdRenderList(container, lines, i);
+            continue;
+          }
+          if (mdIsTableStart(lines, i)) {
+            endRun();
+            var header = mdTableSplit(lines[i]);
+            var aligns = mdTableSplit(lines[i + 1]).map(function (cell) {
+              var left = cell[0] === ":";
+              var right = cell[cell.length - 1] === ":";
+              return left && right ? "center" : right ? "right" : left ? "left" : "";
+            });
+            var wrapEl = document.createElement("div");
+            wrapEl.className = "md-table-wrap";
+            var table = document.createElement("table");
+            table.className = "md-table";
+            var thead = document.createElement("thead");
+            var headRow = document.createElement("tr");
+            header.forEach(function (cell, idx) {
+              var th = document.createElement("th");
+              if (aligns[idx]) th.style.textAlign = aligns[idx];
+              renderInline(th, cell, false);
+              headRow.appendChild(th);
+            });
+            thead.appendChild(headRow);
+            table.appendChild(thead);
+            var tbody = document.createElement("tbody");
+            i += 2;
+            while (i < lines.length && !mdIsBlank(lines[i]) && lines[i].indexOf("|") >= 0) {
+              var cells = mdTableSplit(lines[i]);
+              var tr = document.createElement("tr");
+              for (var c = 0; c < header.length; c++) {
+                var td = document.createElement("td");
+                if (aligns[c]) td.style.textAlign = aligns[c];
+                renderInline(td, cells[c] || "", false);
+                tr.appendChild(td);
+              }
+              tbody.appendChild(tr);
+              i++;
+            }
+            table.appendChild(tbody);
+            wrapEl.appendChild(table);
+            container.appendChild(wrapEl);
+            continue;
+          }
+          run.push(line);
+          i++;
+        }
+        endRun();
+      }
+
+      function renderMarkdown(container, body) {
+        var lines = String(body || "").replace(/\\r\\n?/g, "\\n").split("\\n");
+        mdRenderBlocks(container, lines, 0);
+        if (!container.childNodes.length) container.textContent = String(body || "");
       }
 
       function excerpt(body, max) {
@@ -1466,8 +1996,9 @@ const CHAT_PAGE = `<!doctype html>
             bubble.classList.add("deleted");
             bubble.textContent = "삭제된 메시지예요";
           } else if (String(message.body || "").trim()) {
-            var bodyEl = document.createElement("span");
-            renderBody(bodyEl, message.body || "");
+            var bodyEl = document.createElement("div");
+            bodyEl.className = "md-body";
+            renderMarkdown(bodyEl, message.body || "");
             bubble.appendChild(bodyEl);
           }
           if (!message.deleted && (message.attachments || []).length) {
