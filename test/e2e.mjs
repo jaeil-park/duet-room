@@ -1382,6 +1382,56 @@ try {
       (dlTxt.headers.get("content-type") ?? "").includes("text/plain") &&
       new TextDecoder().decode(dlTxt.bytes) === "척척이 메모");
 
+  // upload_file MCP tool (agents without multipart): text, base64,
+  // one-call post, and the same allowlist / SSRF guards.
+  const mcpTextUp = await toolJson2("upload_file", {
+    room_id: "lobby", filename: "agent-notes.csv", content_text: "a,b\n1,2\n",
+  });
+  check("upload_file content_text returns a file record",
+    mcpTextUp.file?.id && mcpTextUp.file.name === "agent-notes.csv" &&
+      mcpTextUp.file.contentType.startsWith("text/csv") &&
+      mcpTextUp.file.size === 8);
+  const mcpTextSend = await toolJson2("send_message", {
+    room_id: "lobby", text: `csv (${MARK})`, attachment_ids: [mcpTextUp.file.id],
+  });
+  check("upload_file id attaches via send_message",
+    mcpTextSend.sent.attachments?.[0]?.id === mcpTextUp.file.id);
+  const mcpPngUp = await toolJson2("upload_file", {
+    room_id: "lobby", filename: "dot.png",
+    content_base64: "data:image/png;base64," + Buffer.from(pngBytes).toString("base64"),
+    message: "",
+  });
+  check("upload_file base64 + message posts the file in one call",
+    mcpPngUp.sent?.body === "" && mcpPngUp.sent.attachments?.length === 1 &&
+      mcpPngUp.sent.attachments[0].id === mcpPngUp.file.id);
+  const dlMcpPng = await download(TOKENS.muse, mcpPngUp.file.id);
+  check("upload_file base64 bytes round-trip",
+    dlMcpPng.status === 200 &&
+      Buffer.compare(Buffer.from(dlMcpPng.bytes), Buffer.from(pngBytes)) === 0);
+  const mcpErr = async (args) => {
+    const r = await duet2.callTool({ name: "upload_file", arguments: { room_id: "lobby", ...args } });
+    return r.isError === true ? r.content[0].text : null;
+  };
+  check("upload_file rejects a blocked extension",
+    (await mcpErr({ filename: "x.html", content_text: "<b>" })) !== null);
+  check("upload_file rejects two sources at once",
+    (await mcpErr({ filename: "x.txt", content_text: "a", content_base64: "YQ==" })) !== null);
+  check("upload_file rejects http:// urls",
+    (await mcpErr({ url: "http://example.com/a.png" })) !== null);
+  check("upload_file rejects localhost / private urls",
+    (await mcpErr({ url: "https://localhost/a.png" })) !== null &&
+      (await mcpErr({ url: "https://127.0.0.1/a.png" })) !== null &&
+      (await mcpErr({ url: "https://192.168.0.1/a.png" })) !== null &&
+      (await mcpErr({ url: "https://[::1]/a.png" })) !== null &&
+      (await mcpErr({ url: "https://169.254.169.254/latest" })) !== null);
+  check("upload_file needs a filename for inline content",
+    (await mcpErr({ content_text: "a" })) !== null);
+  const mcpNonMember = await duet2.callTool({
+    name: "upload_file",
+    arguments: { room_id: "secret", filename: "x.txt", content_text: "a" },
+  });
+  check("upload_file non-member rejected", mcpNonMember.isError === true);
+
   // Someone else's unattached upload cannot be attached.
   const upOthers = await upload(TOKENS.muse, "lobby", "똑똑이것.png", pngBytes, "image/png");
   const steal = await rest(TOKENS.user, "/api/rooms/lobby/messages", {

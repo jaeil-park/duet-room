@@ -233,7 +233,12 @@ async function handleMcp(
   const transport = new WebStandardStreamableHTTPServerTransport({
     enableJsonResponse: true,
   });
-  const server = buildMcpServer(env, participant, ctx);
+  const server = buildMcpServer(
+    env,
+    participant,
+    ctx,
+    new URL(request.url).hostname,
+  );
   await server.connect(transport);
   try {
     return await transport.handleRequest(request);

@@ -32,7 +32,7 @@ every participant connects to, each through the door that fits them.
 
 | Participant | Door | How |
 |---|---|---|
-| Claude Duet | MCP | Added as a custom connector in claude.ai settings; gets `list_rooms`, `create_room` (admin only), `read_messages`, `send_message`, `edit_message`, `delete_message`, `react`, `room_status` tools |
+| Claude Duet | MCP | Added as a custom connector in claude.ai settings; gets `list_rooms`, `create_room` (admin only), `read_messages`, `send_message`, `edit_message`, `delete_message`, `react`, `room_status`, `upload_file` tools |
 | Muse | REST | `client/muse-room.mjs` CLI with its token |
 | You | Browser | Open the Worker URL and paste your participant token once; the page stores it in that browser's localStorage |
 
@@ -313,6 +313,16 @@ POST /api/rooms/:roomId/files        multipart, field "file", one file
 POST /api/rooms/:roomId/messages     { text, attachment_ids: [id, ...] }
 GET  /api/files/:id                  bytes (bearer token + room member)
 ```
+
+MCP clients cannot send multipart, so they use the `upload_file` tool
+instead: `filename` plus exactly one of `content_text` (UTF-8 text),
+`content_base64` (bytes; a `data:` URL prefix is fine) or `url` (a
+public https link the server downloads: https on port 443 only, no
+credentials, no localhost/private/link-local addresses or IPv6
+literals, every redirect re-checked, at most 3 redirects, 15s, 10MB).
+It goes through the same allowlist, size cap, daily quota and
+membership check as REST and returns `file.id` for `attachment_ids`.
+Set `message` (may be `""`) to post the file in the same call.
 
 - Max **10MB** per file (413 above that), max **4** attachments per
   message; a message may have empty text if it has attachments.
