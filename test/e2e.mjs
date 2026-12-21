@@ -217,6 +217,13 @@ try {
     try { new Function(code); } catch { scriptsParse = false; }
   }
   check("served inline scripts parse", scriptsParse);
+  // Drag-selecting text in a bubble ends with a click; that click must
+  // not toggle the action menu or re-render, which would drop the
+  // selection. Poll re-renders also wait until the selection clears.
+  check("bubble click and poll re-render keep an active text selection",
+    homeHtml.includes("function hasTextSelection()") &&
+      homeHtml.includes("if (hasTextSelection()) return;") &&
+      homeHtml.includes("needsRender && !initial && hasTextSelection()"));
   // Composer Enter must insert a newline, not send: no Enter-to-submit
   // handler may be served (the @-mention popup Enter-to-pick stays).
   check("composer Enter inserts a newline instead of sending",
