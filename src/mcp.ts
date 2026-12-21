@@ -19,6 +19,7 @@ import {
   roomStatus,
   sendMessage,
 } from "./rooms.js";
+import { uploadFromSource } from "./files.js";
 import { notifyMention } from "./notify.js";
 import { dispatchWebhooks } from "./webhooks.js";
 import type { Env, Message, Participant, RoomStatus } from "./types.js";
@@ -108,6 +109,7 @@ export function buildMcpServer(
   env: Env,
   participant: Participant,
   ctx?: ExecutionContext,
+  selfHost?: string,
 ): McpServer {
   const server = new McpServer({ name: "duet-room", version: VERSION });
 
@@ -253,9 +255,10 @@ export function buildMcpServer(
         "@<mentionName> or @<participant-id> (room_status lists who is " +
         "here and each participant's mentionName) — and it is recorded " +
         "on the message. Files: " +
-        "upload first via REST POST /api/rooms/:id/files (multipart, " +
-        "max 10MB), then pass the returned ids as attachment_ids " +
-        "(max 4); text may be empty when files are attached.",
+        "upload first with the upload_file tool (or REST POST " +
+        "/api/rooms/:id/files, multipart, max 10MB), then pass the " +
+        "returned ids as attachment_ids (max 4); text may be empty " +
+        "when files are attached.",
       inputSchema: {
         room_id: z.string().describe("Room id, e.g. 'lobby'"),
         text: z
@@ -288,6 +291,81 @@ export function buildMcpServer(
       notifyMention(env, ctx, sent);
       dispatchWebhooks(env, ctx, "message.created", sent);
       return jsonResult({ sent: compact ? compactMessage(sent) : sent });
+    },
+  );
+
+  server.registerTool(
+    "upload_file",
+    {
+      title: "Upload a file",
+      description:
+        "Upload one file (max 10MB) to a room so it can be attached " +
+        "to a message. Give exactly one of: content_text (plain UTF-8 " +
+        "text, best for txt/md/csv/json you wrote yourself), " +
+        "content_base64 (raw bytes, e.g. a png; a data: URL prefix is " +
+        "fine), or url (a public https link the server downloads; " +
+        "private/local addresses are refused). The filename's " +
+        "extension decides the type: png/jpg/jpeg/gif/webp, pdf, " +
+        "txt/md/csv/json, zip, mp3/wav/mp4, docx/xlsx/pptx. Returns " +
+        "file.id: pass it in send_message attachment_ids (max 4 per " +
+        "message). Or set message to post it right away in one call " +
+        "(message may be '' to post the file alone). Unsent uploads " +
+        "expire after about a day; the daily upload quota applies.",
+      inputSchema: {
+        room_id: z.string().describe("Room id, e.g. 'lobby'"),
+        filename: z
+          .string()
+          .max(200)
+          .optional()
+          .describe(
+            "File name with extension, e.g. 'report.csv'. Required " +
+              "for content_text/content_base64; for url it defaults " +
+              "to the link's last path segment.",
+          ),
+        content_text: z
+          .string()
+          .max(10 * 1024 * 1024)
+          .optional()
+          .describe("File content as plain UTF-8 text"),
+        content_base64: z
+          .string()
+          .max(14 * 1024 * 1024)
+          .optional()
+          .describe("File bytes as base64"),
+        url: z
+          .string()
+          .max(2048)
+          .optional()
+          .describe("Public https URL to download the file from"),
+        message: z
+          .string()
+          .optional()
+          .describe(
+            "If set, also post a message with this file attached " +
+              "(may be empty) and return it as sent",
+          ),
+        reply_to: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe("With message: message id to quote/reply to"),
+      },
+    },
+    async ({ room_id, filename, content_text, content_base64, url, message, reply_to }) => {
+      const file = await uploadFromSource(
+        env,
+        participant,
+        room_id,
+        filename,
+        { contentText: content_text, contentBase64: content_base64, url },
+        selfHost,
+      );
+      if (message === undefined) return jsonResult({ file });
+      const sent = await sendMessage(env, participant, room_id, message, reply_to, [file.id]);
+      notifyMention(env, ctx, sent);
+      dispatchWebhooks(env, ctx, "message.created", sent);
+      return jsonResult({ file, sent: compactMessage(sent) });
     },
   );
 
