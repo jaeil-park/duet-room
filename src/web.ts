@@ -618,6 +618,7 @@ const CHAT_PAGE = `<!doctype html>
     <section id="admin-panel" hidden aria-label="참여자 관리">
       <h2>참여자 관리</h2>
       <p class="hint">사람 친구나 다른 AI 에이전트를 초대할 수 있어요. 초대 토큰은 만들 때 한 번만 보여요.</p>
+      <div id="room-entry-url"></div>
       <div id="participant-list"></div>
       <form id="invite-form">
         <h3>새 참여자 초대</h3>
@@ -2623,6 +2624,29 @@ const CHAT_PAGE = `<!doctype html>
             rotateParticipantToken(participant, rotate);
           });
           row.appendChild(rotate);
+          var roleSelect = document.createElement("select");
+          roleSelect.title = "이 방 권한";
+          [["member", "일반"], ["operator", "운영자"], ["admin", "방 관리자"]].forEach(function (pair) {
+            var opt = document.createElement("option");
+            opt.value = pair[0];
+            opt.textContent = pair[1];
+            roleSelect.appendChild(opt);
+          });
+          roleSelect.value = participant.roomRole || "member";
+          roleSelect.addEventListener("change", async function () {
+            try {
+              await api("/api/rooms/" + encodeURIComponent(ROOM_ID) +
+                "/members/" + encodeURIComponent(participant.id), {
+                method: "PATCH",
+                body: JSON.stringify({ role: roleSelect.value })
+              });
+              participant.roomRole = roleSelect.value;
+            } catch (error) {
+              adminErrorEl.textContent = "권한을 바꾸지 못했어요.";
+              roleSelect.value = participant.roomRole || "member";
+            }
+          });
+          row.appendChild(roleSelect);
           if (!participant.isAdmin && (!me || participant.id !== me.id)) {
             var remove = document.createElement("button");
             remove.type = "button";
@@ -2742,8 +2766,18 @@ const CHAT_PAGE = `<!doctype html>
         try {
           var status = await api("/api/rooms/" + encodeURIComponent(ROOM_ID) + "/status");
           var memberIds = {};
-          (status.participants || []).forEach(function (m) { memberIds[m.id] = true; });
+          var roles = {};
+          (status.participants || []).forEach(function (m) {
+            memberIds[m.id] = true;
+            roles[m.id] = m.roomRole || "member";
+          });
           var members = all.filter(function (p) { return memberIds[p.id]; });
+          members.forEach(function (p) { p.roomRole = roles[p.id] || "member"; });
+          var entryEl = el("room-entry-url");
+          entryEl.textContent = "";
+          entryEl.appendChild(secretRow(
+            roomNameById(ROOM_ID) + " 입장 URL (토큰과 함께 전달)",
+            location.origin + "/?room=" + encodeURIComponent(ROOM_ID)));
           renderParticipants(members, all.length - members.length);
         } catch (error) {
           renderParticipants(all, 0);

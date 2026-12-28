@@ -109,6 +109,7 @@ import {
   reactToMessage,
   readMessages,
   removeRoomMember,
+  setRoomMemberRole,
   renameRoom,
   RoomError,
   roomPulse,
@@ -491,6 +492,24 @@ async function handleApi(
         participant,
         decodeURIComponent(parts[2]),
         decodeURIComponent(parts[4]),
+      ),
+    );
+  }
+
+  if (
+    parts.length === 5 &&
+    parts[1] === "rooms" &&
+    parts[3] === "members" &&
+    request.method === "PATCH"
+  ) {
+    const payload = (await readJsonBody(request)) as { role?: unknown } | null;
+    return json(
+      await setRoomMemberRole(
+        env,
+        participant,
+        decodeURIComponent(parts[2]),
+        decodeURIComponent(parts[4]),
+        payload?.role,
       ),
     );
   }

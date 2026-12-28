@@ -226,6 +226,7 @@ export interface RoomStatus {
     Omit<Participant, "isAdmin" | "tokenExpiresAt"> & {
       lastMessageAt: string | null;
       lastReadMessageId: number;
+      roomRole: "member" | "operator" | "admin";
     }
   >;
   messageCount: number;

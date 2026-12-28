@@ -419,16 +419,64 @@ export async function createRoom(
   };
 }
 
-/** Add an existing participant to a room (admin only, idempotent). */
+export type RoomRole = "member" | "operator" | "admin";
+
+/** Global admins manage every room; room operators/admins manage theirs. */
+export async function canManageRoom(
+  env: Env,
+  participant: Participant,
+  roomId: string,
+): Promise<boolean> {
+  if (participant.isAdmin) return true;
+  const row = await env.DB.prepare(
+    "SELECT role FROM room_members WHERE room_id = ? AND participant_id = ?",
+  )
+    .bind(roomId, participant.id)
+    .first<{ role: string }>();
+  return row?.role === "operator" || row?.role === "admin";
+}
+
+async function requireRoomManager(
+  env: Env,
+  participant: Participant,
+  roomId: string,
+): Promise<void> {
+  if (!(await canManageRoom(env, participant, roomId))) {
+    throw new RoomError("Only an admin or room operator can manage this room.", 403);
+  }
+}
+
+/** Set a member's room role (global admin or room operator/admin). */
+export async function setRoomMemberRole(
+  env: Env,
+  actor: Participant,
+  roomId: string,
+  participantId: string,
+  role: unknown,
+): Promise<{ roomId: string; participantId: string; role: RoomRole }> {
+  await requireRoomManager(env, actor, roomId);
+  if (role !== "member" && role !== "operator" && role !== "admin") {
+    throw new RoomError("role must be member, operator, or admin.");
+  }
+  const result = await env.DB.prepare(
+    "UPDATE room_members SET role = ? WHERE room_id = ? AND participant_id = ?",
+  )
+    .bind(role, roomId, participantId)
+    .run();
+  if (!result.meta.changes) {
+    throw new RoomError("That participant is not a member of this room.", 404);
+  }
+  return { roomId, participantId, role };
+}
+
+/** Add an existing participant to a room (admin/operator, idempotent). */
 export async function addRoomMember(
   env: Env,
   admin: Participant,
   roomId: string,
   participantId: unknown,
 ): Promise<{ roomId: string; participantId: string; memberIds: string[] }> {
-  if (!admin.isAdmin) {
-    throw new RoomError("Only an admin can manage room members.", 403);
-  }
+  await requireRoomManager(env, admin, roomId);
   if (typeof participantId !== "string" || !participantId.trim()) {
     throw new RoomError("participant_id must be a non-empty string.");
   }
@@ -456,9 +504,7 @@ export async function removeRoomMember(
   roomId: string,
   participantId: string,
 ): Promise<{ roomId: string; participantId: string; memberIds: string[] }> {
-  if (!admin.isAdmin) {
-    throw new RoomError("Only an admin can manage room members.", 403);
-  }
+  await requireRoomManager(env, admin, roomId);
   const room = await env.DB.prepare("SELECT id FROM rooms WHERE id = ?")
     .bind(roomId)
     .first<{ id: string }>();
@@ -478,9 +524,7 @@ export async function renameRoom(
   roomId: string,
   name: string,
 ): Promise<Room> {
-  if (!admin.isAdmin) {
-    throw new RoomError("Only an admin can rename a room.", 403);
-  }
+  await requireRoomManager(env, admin, roomId);
   const trimmed = name.trim();
   if (!trimmed) throw new RoomError("Room name must not be empty.");
   if (trimmed.length > 80) {
@@ -1255,7 +1299,7 @@ export async function roomStatus(
   const room = await requireMembership(env, participant, roomId);
 
   const { results } = await env.DB.prepare(
-    `SELECT p.id, p.display_name, p.kind, p.aliases, p.suggested_name, p.public_profile, m.last_read_message_id,
+    `SELECT p.id, p.display_name, p.kind, p.aliases, p.suggested_name, p.public_profile, m.last_read_message_id, m.role AS room_role,
             (SELECT MAX(created_at) FROM messages
               WHERE room_id = ? AND author_id = p.id) AS last_message_at
        FROM room_members m
@@ -1272,6 +1316,7 @@ export async function roomStatus(
       suggested_name: string | null;
       public_profile: string | null;
       last_read_message_id: number;
+      room_role: string;
       last_message_at: string | null;
     }>();
 
@@ -1326,6 +1371,9 @@ export async function roomStatus(
         publicProfile: parsePublicProfile(r.public_profile),
         lastMessageAt: r.last_message_at,
         lastReadMessageId: r.last_read_message_id,
+        roomRole: (r.room_role === "operator" || r.room_role === "admin"
+          ? r.room_role
+          : "member") as RoomRole,
       };
     }),
     messageCount: totals?.message_count ?? 0,

@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS room_members (
   room_id              TEXT NOT NULL REFERENCES rooms(id),
   participant_id       TEXT NOT NULL REFERENCES participants(id),
   last_read_message_id INTEGER NOT NULL DEFAULT 0, -- read receipts
+  role                 TEXT NOT NULL DEFAULT 'member', -- member | operator | admin (room scope)
   PRIMARY KEY (room_id, participant_id)
 );
 

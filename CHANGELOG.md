@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.5.0 — room entry URL and per-room roles
+
+- Participant management shows the current room's entry URL (deep link) with a copy button.
+- Per-room roles: member, operator, room admin. Operators and room admins can rename the room, add/remove members, and set roles in their room; global admins keep full control. Role is selectable per member in participant management.
+- Migration 0013 adds room_members.role.
 ## v1.4.4 — participant list follows room switches
 
 - Switching rooms with participant management open now reloads that room's member list immediately (with a loading note) instead of keeping the previous room's list.
