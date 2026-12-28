@@ -3005,6 +3005,16 @@ const CHAT_PAGE = `<!doctype html>
         resetRoomState();
         renderRoomSelect();
         refresh(true);
+        if (!adminPanelEl.hidden) {
+          participantListEl.textContent = "";
+          var loading = document.createElement("p");
+          loading.className = "hint";
+          loading.textContent = roomNameById(ROOM_ID) + " 참여자를 불러오는 중이에요.";
+          participantListEl.appendChild(loading);
+          loadParticipants().catch(function () {
+            adminErrorEl.textContent = "참여자 목록을 불러오지 못했어요.";
+          });
+        }
       }
 
       roomSelectEl.addEventListener("change", function () {

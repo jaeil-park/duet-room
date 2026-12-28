@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.4.4 — participant list follows room switches
+
+- Switching rooms with participant management open now reloads that room's member list immediately (with a loading note) instead of keeping the previous room's list.
 ## v1.4.3 — Enter sends, Shift+Enter for newline
 
 - Composer: plain Enter now sends and Shift+Enter inserts a newline (reversing the earlier button-only send). IME composition Enter still only confirms the syllable, and the mention popup still uses Enter to pick a participant.
