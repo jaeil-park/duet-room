@@ -232,7 +232,7 @@ const CHAT_PAGE = `<!doctype html>
     }
     .message-row { display: flex; margin: 0 0 13px; }
     .message-row.mine { justify-content: flex-end; }
-    .message-wrap { max-width: min(78%, 560px); }
+    .message-wrap { max-width: min(78%, 560px); position: relative; }
     .message-row.flash .bubble, .message-row.flash .sticker {
       outline: 3px solid rgba(47, 111, 237, 0.65);
       outline-offset: 2px;
@@ -371,12 +371,13 @@ const CHAT_PAGE = `<!doctype html>
     .reaction-chip .reaction-count { font-weight: 750; font-size: 12px; }
 
     .actions {
-      display: none; align-items: center; gap: 2px; margin-top: 6px;
+      display: none; align-items: center; gap: 2px;
       padding: 4px 6px; border-radius: 999px;
-      background: rgba(255,255,255,0.95); box-shadow: 0 2px 8px rgba(31,41,51,0.16);
-      width: fit-content;
+      background: rgba(255,255,255,0.97); box-shadow: 0 2px 8px rgba(31,41,51,0.16);
+      width: fit-content; max-width: 92vw;
+      position: absolute; top: -16px; left: 8px; z-index: 5;
     }
-    .mine .actions { margin-left: auto; }
+    .mine .actions { left: auto; right: 8px; }
     .message-row.open .actions { display: flex; }
     @media (hover: hover) {
       .message-row:hover .actions { display: flex; }

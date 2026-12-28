@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.8.1 — hover actions overlay
+
+- Message action bar now floats over the bubble instead of expanding in flow, so hovering no longer shifts the conversation or creates scroll movement.
 ## v1.8.0 — community PRs integrated (yj9404)
 
 - Markdown rendering in chat messages (PR #6): bold/italic/code/lists/tables/quotes/links, built with DOM text nodes only, no innerHTML.
