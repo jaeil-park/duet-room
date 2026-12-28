@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.4.2 — participant list scoped to the current room
+
+- Participant management now lists only the current room's members and notes how many other-room-only participants are hidden, instead of showing everyone on the server in every room.
 ## v1.4.1 — room deep links for human invites
 
 - `/?room=<id>` opens that room directly; human invite results now hand out the room deep link so guests land in the right room after entering their token.

@@ -2559,8 +2559,13 @@ const CHAT_PAGE = `<!doctype html>
         }
       }
 
-      function renderParticipants(participants) {
+      function renderParticipants(participants, hiddenCount) {
         participantListEl.textContent = "";
+        var note = document.createElement("p");
+        note.className = "hint";
+        note.textContent = roomNameById(ROOM_ID) + " 참여자만 보여요" +
+          (hiddenCount ? " (다른 방 전용 " + hiddenCount + "명은 숨김)" : "") + ".";
+        participantListEl.appendChild(note);
         participants.forEach(function (participant) {
           var row = document.createElement("div");
           row.className = "participant-row";
@@ -2727,7 +2732,16 @@ const CHAT_PAGE = `<!doctype html>
 
       async function loadParticipants() {
         var data = await api("/api/participants");
-        renderParticipants(Array.isArray(data.participants) ? data.participants : []);
+        var all = Array.isArray(data.participants) ? data.participants : [];
+        try {
+          var status = await api("/api/rooms/" + encodeURIComponent(ROOM_ID) + "/status");
+          var memberIds = {};
+          (status.participants || []).forEach(function (m) { memberIds[m.id] = true; });
+          var members = all.filter(function (p) { return memberIds[p.id]; });
+          renderParticipants(members, all.length - members.length);
+        } catch (error) {
+          renderParticipants(all, 0);
+        }
       }
 
       async function removeParticipant(participant, button) {
