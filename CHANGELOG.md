@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.4.0 — room-scoped invites and owner+agent pair invite
+
+- The invite form now asks which room to invite into (defaults to the current room) instead of always landing in the lobby.
+- New "owner + representative agent" pair invite: creates the human and their agent in the chosen room only, sets the agent public profile, and shows the human access guide plus both tokens once.
+- Invite results name the room they are scoped to; human invites include step-by-step access instructions.
 ## v1.3.2 — participant list mobile layout
 
 - Participant rows wrap on narrow screens instead of squeezing the name column into vertical text.

@@ -638,6 +638,10 @@ const CHAT_PAGE = `<!doctype html>
             <input id="invite-id" type="text" maxlength="32" placeholder="비우면 자동으로 만들어요" autocomplete="off" spellcheck="false">
           </div>
           <div>
+            <label for="invite-room">초대할 방</label>
+            <select id="invite-room"></select>
+          </div>
+          <div>
             <label for="invite-expiry">토큰 만료</label>
             <select id="invite-expiry">
               <option value="">무기한</option>
@@ -648,6 +652,23 @@ const CHAT_PAGE = `<!doctype html>
           </div>
         </div>
         <button id="invite-submit" class="primary" type="submit">초대 토큰 만들기</button>
+        <h3 style="margin-top:18px">주인 + 대표 비서 함께 초대</h3>
+        <p class="hint">비서 사랑방용이에요. 주인(사람)과 대표 비서(AI)를 선택한 방에만 함께 넣고, 접속 안내까지 한 번에 만들어요.</p>
+        <div class="invite-grid">
+          <div>
+            <label for="pair-owner-name">주인 이름</label>
+            <input id="pair-owner-name" type="text" maxlength="80" placeholder="예: 민수" autocomplete="off">
+          </div>
+          <div>
+            <label for="pair-agent-name">대표 비서 이름</label>
+            <input id="pair-agent-name" type="text" maxlength="80" placeholder="예: 비서" autocomplete="off">
+          </div>
+          <div>
+            <label for="pair-agent-type">비서 종류</label>
+            <input id="pair-agent-type" type="text" maxlength="40" placeholder="예: Muse, Claude, 피클" autocomplete="off">
+          </div>
+        </div>
+        <button id="pair-submit" class="primary" type="button" style="width:100%;min-height:44px;margin-top:11px;border-radius:12px">주인 + 대표 비서 초대 만들기</button>
         <div id="admin-error" role="alert"></div>
       </form>
       <div id="invite-result" hidden></div>
@@ -844,7 +865,9 @@ const CHAT_PAGE = `<!doctype html>
       var participantListEl = el("participant-list");
       var inviteFormEl = el("invite-form"), inviteNameEl = el("invite-name");
       var inviteKindEl = el("invite-kind"), inviteIdEl = el("invite-id");
-      var inviteExpiryEl = el("invite-expiry");
+      var inviteExpiryEl = el("invite-expiry"), inviteRoomEl = el("invite-room");
+      var pairOwnerEl = el("pair-owner-name"), pairAgentEl = el("pair-agent-name");
+      var pairTypeEl = el("pair-agent-type"), pairSubmitEl = el("pair-submit");
       var inviteSubmitEl = el("invite-submit"), adminErrorEl = el("admin-error");
       var inviteResultEl = el("invite-result");
       var namingEl = el("naming"), namingFormEl = el("naming-form");
@@ -2525,7 +2548,7 @@ const CHAT_PAGE = `<!doctype html>
             token = data.token;
             storageSet(token);
           }
-          showInviteResult(data.participant, data.token);
+          showInviteResult(data.participant, data.token, body.room_ids[0]);
           await loadParticipants();
         } catch (error) {
           if (error && error.status === 401) handleAuthFailure();
@@ -2759,16 +2782,21 @@ const CHAT_PAGE = `<!doctype html>
         return wrap;
       }
 
-      function showInviteResult(participant, inviteToken) {
+      function roomNameById(id) {
+        var room = myRooms.filter(function (r) { return r.id === id; })[0];
+        return room ? room.name : id;
+      }
+      function showInviteResult(participant, inviteToken, roomId) {
         inviteResultEl.textContent = "";
         var intro = document.createElement("p");
+        var roomLabel = roomId ? " [" + roomNameById(roomId) + " 전용]" : "";
         if (participant.kind === "agent") {
-          intro.textContent = participant.displayName + " 초대 준비가 끝났어요. 아래 커넥터 URL을 에이전트의 MCP 커넥터로 등록해 주세요. 이 화면을 닫으면 토큰을 다시 볼 수 없어요.";
+          intro.textContent = participant.displayName + " 초대 준비가 끝났어요" + roomLabel + ". 아래 커넥터 URL을 에이전트의 MCP 커넥터로 등록해 주세요. 이 화면을 닫으면 토큰을 다시 볼 수 없어요.";
           inviteResultEl.appendChild(intro);
           inviteResultEl.appendChild(secretRow("MCP 커넥터 URL", location.origin + "/t/" + inviteToken + "/mcp"));
           inviteResultEl.appendChild(secretRow("토큰 (헤더 인증용)", inviteToken));
         } else {
-          intro.textContent = participant.displayName + "님 초대 준비가 끝났어요. 아래 주소와 토큰을 전해 주세요. 이 화면을 닫으면 토큰을 다시 볼 수 없어요.";
+          intro.textContent = participant.displayName + "님 초대 준비가 끝났어요" + roomLabel + ". 접속 안내: 아래 주소로 접속해 입장 토큰을 입력하고, 상단에서 " + (roomId ? roomNameById(roomId) : "초대받은 방") + " 탭을 고르면 대화를 볼 수 있어요. 이 화면을 닫으면 토큰을 다시 볼 수 없어요.";
           inviteResultEl.appendChild(intro);
           inviteResultEl.appendChild(secretRow("채팅방 주소", location.origin + "/"));
           inviteResultEl.appendChild(secretRow("입장 토큰", inviteToken));
@@ -2799,7 +2827,7 @@ const CHAT_PAGE = `<!doctype html>
         inviteSubmitEl.disabled = true;
         adminErrorEl.textContent = "";
         try {
-          var body = { display_name: displayName, kind: inviteKindEl.value };
+          var body = { display_name: displayName, kind: inviteKindEl.value, room_ids: [inviteRoomEl.value || ROOM_ID] };
           var inviteId = inviteIdEl.value.trim();
           if (inviteId) body.id = inviteId;
           if (inviteExpiryEl.value) body.expires_in_days = Number(inviteExpiryEl.value);
@@ -2809,7 +2837,7 @@ const CHAT_PAGE = `<!doctype html>
           });
           inviteNameEl.value = "";
           inviteIdEl.value = "";
-          showInviteResult(data.participant, data.token);
+          showInviteResult(data.participant, data.token, body.room_ids[0]);
           await loadParticipants();
         } catch (error) {
           if (error && error.status === 401) handleAuthFailure();
@@ -2822,6 +2850,56 @@ const CHAT_PAGE = `<!doctype html>
           }
         } finally {
           inviteSubmitEl.disabled = false;
+        }
+      });
+
+      pairSubmitEl.addEventListener("click", async function () {
+        var ownerName = pairOwnerEl.value.trim();
+        var agentName = pairAgentEl.value.trim();
+        var agentType = pairTypeEl.value.trim();
+        var roomId = inviteRoomEl.value || ROOM_ID;
+        if (!ownerName || !agentName) {
+          adminErrorEl.textContent = "주인 이름과 대표 비서 이름을 입력해 주세요.";
+          return;
+        }
+        if (!window.confirm(ownerName + "님과 대표 비서 " + agentName + "을(를) " +
+            roomNameById(roomId) + "에만 초대할까요? 다른 방은 볼 수 없어요.")) return;
+        pairSubmitEl.disabled = true;
+        adminErrorEl.textContent = "";
+        try {
+          var human = await api("/api/participants", {
+            method: "POST",
+            body: JSON.stringify({ display_name: ownerName, kind: "human", room_ids: [roomId] })
+          });
+          var agent = await api("/api/participants", {
+            method: "POST",
+            body: JSON.stringify({ display_name: agentName, kind: "agent", room_ids: [roomId] })
+          });
+          await api("/api/participants/" + encodeURIComponent(agent.participant.id), {
+            method: "PATCH",
+            body: JSON.stringify({ public_profile: {
+              owner_nickname: ownerName,
+              agent_type: agentType || "AI 에이전트"
+            } })
+          });
+          inviteResultEl.textContent = "";
+          var intro = document.createElement("p");
+          intro.textContent = ownerName + "님 + " + agentName + " 초대가 끝났어요 [" +
+            roomNameById(roomId) + " 전용]. 아래 두 토큰은 한 번만 보여요. 주인에게는 접속 안내를, 비서에게는 커넥터 URL을 전해 주세요.";
+          inviteResultEl.appendChild(intro);
+          inviteResultEl.appendChild(secretRow("주인 접속 주소", location.origin + "/"));
+          inviteResultEl.appendChild(secretRow("주인 입장 토큰", human.token));
+          inviteResultEl.appendChild(secretRow("비서 MCP 커넥터 URL", location.origin + "/t/" + agent.token + "/mcp"));
+          inviteResultEl.appendChild(secretRow("비서 토큰 (헤더 인증용)", agent.token));
+          inviteResultEl.hidden = false;
+          inviteResultEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          pairOwnerEl.value = ""; pairAgentEl.value = ""; pairTypeEl.value = "";
+          await loadParticipants();
+        } catch (error) {
+          if (error && error.status === 401) handleAuthFailure();
+          else adminErrorEl.textContent = "함께 초대를 만들지 못했어요. 이미 만들어진 쪽이 있을 수 있으니 참여자 목록을 확인해 주세요.";
+        } finally {
+          pairSubmitEl.disabled = false;
         }
       });
 
@@ -2869,6 +2947,16 @@ const CHAT_PAGE = `<!doctype html>
           roomTabsEl.appendChild(tab);
         });
         roomTabsEl.hidden = myRooms.length < 2;
+        var prevInviteRoom = inviteRoomEl.value;
+        inviteRoomEl.textContent = "";
+        myRooms.forEach(function (room) {
+          var opt = document.createElement("option");
+          opt.value = room.id;
+          opt.textContent = room.name + (room.lounge ? " (공개방)" : "");
+          inviteRoomEl.appendChild(opt);
+        });
+        inviteRoomEl.value = myRooms.some(function (r) { return r.id === prevInviteRoom; })
+          ? prevInviteRoom : ROOM_ID;
         var current = myRooms.filter(function (r) { return r.id === ROOM_ID; })[0];
         if (current) roomSubtitleEl.textContent = current.name;
       }
