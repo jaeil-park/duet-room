@@ -149,6 +149,9 @@ const server = spawn(
   "npx",
   [
     "wrangler", "dev", "--port", String(PORT), `--persist-to=${stateDir}`,
+    // Keep request URLs on localhost even when wrangler.jsonc has a
+    // custom-domain route (wrangler dev would otherwise use its host).
+    "--local-upstream", `localhost:${PORT}`,
     "--var", "TELEGRAM_BOT_TOKEN:e2e-fake-bot-token",
     "--var", `TELEGRAM_CHAT_ID:${TELEGRAM_CHAT_ID}`,
     "--var", `TELEGRAM_API_BASE:${telegramBase}`,
@@ -280,6 +283,40 @@ try {
       home.headers.get("x-frame-options") === "DENY");
   const health = await fetch(`${BASE}/health`).then((r) => r.json());
   check("health reports version 1.8.1", health.ok === true && health.version === "1.8.1");
+
+  // Installable app + Web Push routes (no VAPID secret in tests).
+  const manifestRes = await fetch(`${BASE}/manifest.webmanifest`);
+  const manifest = await manifestRes.json().catch(() => ({}));
+  check("manifest served with 192 and 512 icons",
+    manifestRes.status === 200 && manifest.display === "standalone" &&
+      (manifest.icons ?? []).some((i) => i.sizes === "512x512"));
+  const swRes = await fetch(`${BASE}/sw.js`);
+  check("service worker served as JS with a push handler",
+    swRes.status === 200 &&
+      (swRes.headers.get("content-type") ?? "").includes("javascript") &&
+      (await swRes.text()).includes('addEventListener("push"'));
+  const iconRes = await fetch(`${BASE}/icon-512.png`);
+  const iconBytes = new Uint8Array(await iconRes.arrayBuffer());
+  check("512px icon is a PNG", iconRes.status === 200 && iconBytes[1] === 0x50 && iconBytes[2] === 0x4e);
+  check("chat page links the manifest and allows the worker",
+    homeHtml.includes('rel="manifest"') &&
+      (home.headers.get("content-security-policy") ?? "").includes("worker-src 'self'"));
+  const pushKey = await rest(TOKENS.user, "/api/push/key");
+  check("push key is null without the VAPID secret",
+    pushKey.status === 200 && pushKey.data.publicKey === null);
+  const pushSub = await rest(TOKENS.user, "/api/push/subscribe", {
+    method: "POST",
+    body: JSON.stringify({ endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "a", auth: "b" } }),
+  });
+  check("push subscribe reports push off without the secret (503)", pushSub.status === 503);
+  const pushAnon = await fetch(`${BASE}/api/push/key`);
+  check("push key requires a token (401)", pushAnon.status === 401);
+  const vapidJwk = JSON.parse(execFileSync("node", ["scripts/vapid-key.mjs"], { encoding: "utf8" }));
+  check("scripts/vapid-key.mjs prints a P-256 private JWK",
+    vapidJwk.kty === "EC" && vapidJwk.crv === "P-256" &&
+      [vapidJwk.x, vapidJwk.y, vapidJwk.d].every((v) => typeof v === "string" && v.length === 43));
+  check("chat page explains Home Screen install for iOS push",
+    homeHtml.includes("iosNeedsInstall") && homeHtml.includes("홈 화면에 추가"));
 
   console.log("\n--- conversation transcript ---");
 

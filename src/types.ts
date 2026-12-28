@@ -56,6 +56,13 @@ export interface Env {
    * not be able to flood the button messages.
    */
   APPROVAL_RATE_LIMIT_PER_MINUTE?: string;
+  /**
+   * Worker secret: VAPID key pair for Web Push, as an EC P-256
+   * private JWK. Unset = push notifications off (see src/push.ts).
+   */
+  VAPID_PRIVATE_JWK?: string;
+  /** Optional VAPID `sub` claim (mailto: or https: URL). */
+  VAPID_SUBJECT?: string;
 }
 
 /** A room participant: the human, or one of their agents. */

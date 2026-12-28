@@ -334,6 +334,9 @@ export async function deleteParticipant(
       targetId,
     ),
     env.DB.prepare(
+      "DELETE FROM push_subscriptions WHERE participant_id = ?",
+    ).bind(targetId),
+    env.DB.prepare(
       `UPDATE participants
           SET deleted_at = datetime('now'), token_hash = ?,
               token_expires_at = NULL, token_rotated_at = datetime('now'),

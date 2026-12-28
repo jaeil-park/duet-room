@@ -192,6 +192,12 @@ Variables and Secrets). Watched ids: `MENTION_NOTIFY_PARTICIPANT_IDS`
 (comma-separated, default `duet`, empty disables). See README.md for
 the walkthrough. Without the secrets the feature is a no-op.
 
+Optional: phone/desktop notifications (Web Push). Apply
+`migrations/0016_push_subscriptions.sql`, then
+`node scripts/vapid-key.mjs | npx wrangler secret put VAPID_PRIVATE_JWK`.
+Without the secret the feature is a no-op. See README.md
+("Install as an app + phone notifications").
+
 Uploads (0.10.0): daily per-participant quota defaults to 100 files /
 200MB (`UPLOAD_DAILY_LIMIT_COUNT` / `UPLOAD_DAILY_LIMIT_BYTES`), and
 unattached uploads expire after `UNATTACHED_FILE_TTL_HOURS` (default

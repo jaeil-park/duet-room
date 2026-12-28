@@ -24,6 +24,10 @@ const CHAT_PAGE = `<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>듀엣방</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#bacee0">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
   <style>
     :root {
       color-scheme: light;
@@ -601,6 +605,7 @@ const CHAT_PAGE = `<!doctype html>
       <button id="search-toggle" class="ghost header-btn" type="button">검색</button>
       <button id="tags-toggle" class="ghost header-btn" type="button"># 태그</button>
       <button id="admin-toggle" class="ghost header-btn" type="button" hidden>참여자 관리</button>
+      <button id="push-toggle" class="ghost header-btn" type="button" hidden>알림 켜기</button>
       <button id="change-token" class="ghost header-btn" type="button">토큰 변경</button>
     </header>
     <nav id="room-tabs" aria-label="방 전환" hidden></nav>
@@ -3945,6 +3950,99 @@ const CHAT_PAGE = `<!doctype html>
         }
       });
 
+      // --- install + push notifications (src/pwa.ts, src/push.ts) -------
+      var pushBtnEl = el("push-toggle");
+      var pushSupported = "serviceWorker" in navigator && "PushManager" in window &&
+        "Notification" in window;
+      var swReady = null;
+      if ("serviceWorker" in navigator) {
+        swReady = navigator.serviceWorker.register("/sw.js").catch(function () { return null; });
+      }
+      function urlB64ToBytes(text) {
+        var b64 = (text + "===".slice((text.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/");
+        var bin = atob(b64);
+        var out = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+      }
+      function sameKey(buffer, bytes) {
+        if (!buffer) return false;
+        var a = new Uint8Array(buffer);
+        if (a.length !== bytes.length) return false;
+        for (var i = 0; i < a.length; i++) if (a[i] !== bytes[i]) return false;
+        return true;
+      }
+      function setPushLabel(state) {
+        pushBtnEl.dataset.state = state;
+        pushBtnEl.textContent = state === "on" ? "알림 테스트"
+          : state === "blocked" ? "알림 차단됨" : "알림 켜기";
+      }
+      async function ensurePushSubscription(askPermission) {
+        if (!pushSupported || !token) return "off";
+        if (Notification.permission === "denied") return "blocked";
+        if (Notification.permission !== "granted") {
+          if (!askPermission) return "off";
+          var perm = await Notification.requestPermission();
+          if (perm !== "granted") return perm === "denied" ? "blocked" : "off";
+        }
+        var reg = swReady ? await swReady : null;
+        if (!reg) return "off";
+        reg = await navigator.serviceWorker.ready;
+        var keyData = await api("/api/push/key");
+        if (!keyData.publicKey) throw new Error("이 방은 아직 알림이 설정되지 않았어요.");
+        var serverKey = urlB64ToBytes(keyData.publicKey);
+        var sub = await reg.pushManager.getSubscription();
+        if (sub && !sameKey(sub.options && sub.options.applicationServerKey, serverKey)) {
+          await sub.unsubscribe().catch(function () {});
+          sub = null;
+        }
+        if (!sub) {
+          sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: serverKey });
+        }
+        await api("/api/push/subscribe", { method: "POST", body: JSON.stringify(sub.toJSON()) });
+        return "on";
+      }
+      function syncPush() {
+        if (!pushSupported || !token) return;
+        ensurePushSubscription(false).then(setPushLabel).catch(function () {});
+      }
+      // iPhone/iPad (iOS 16.4+) only offer Web Push to a page added to the
+      // Home Screen, so in a plain Safari tab the button explains that
+      // instead of subscribing.
+      var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      var isStandalone = navigator.standalone === true ||
+        (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+      var iosNeedsInstall = isIOS && !isStandalone;
+      var IOS_INSTALL_HINT = "iPhone·iPad는 홈 화면에 추가한 앱에서만 알림을 받을 수 있어요.\\n\\n" +
+        "Safari 아래쪽 공유 버튼 → '홈 화면에 추가'로 설치한 뒤, 홈 화면의 아이콘으로 열고 '알림 켜기'를 눌러 주세요. (iOS 16.4 이상)";
+      if (pushSupported || iosNeedsInstall) {
+        pushBtnEl.hidden = false;
+        setPushLabel(pushSupported && Notification.permission === "denied" ? "blocked" : "off");
+      }
+      pushBtnEl.addEventListener("click", async function () {
+        if (iosNeedsInstall) {
+          window.alert(IOS_INSTALL_HINT);
+          return;
+        }
+        pushBtnEl.disabled = true;
+        try {
+          var state = await ensurePushSubscription(true);
+          setPushLabel(state);
+          if (state === "on") {
+            await api("/api/push/test", { method: "POST", body: "{}" });
+          } else if (state === "blocked" && window.__duetShowError) {
+            window.__duetShowError("알림이 차단돼 있어요. 브라우저의 사이트 설정에서 이 사이트 알림을 허용해 주세요.");
+          }
+        } catch (pushError) {
+          if (window.__duetShowError) {
+            window.__duetShowError(pushError && pushError.message ? pushError.message : "알림을 켜지 못했어요.");
+          }
+        } finally {
+          pushBtnEl.disabled = false;
+        }
+      });
+
       // --- login / entry ---------------------------------------------------
       async function enterRoom() {
         hideLogin();
@@ -3955,6 +4053,7 @@ const CHAT_PAGE = `<!doctype html>
         await loadRooms();
         await refresh(true);
         if (token) startPolling();
+        syncPush();
       }
 
       loginFormEl.addEventListener("submit", function (event) {
@@ -4028,7 +4127,8 @@ export function chatPageResponse(request: Request): Response {
       expires: "0",
       "content-security-policy":
         "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-        "connect-src 'self'; img-src data: blob:; base-uri 'none'; form-action 'none'; " +
+        "connect-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; " +
+        "base-uri 'none'; form-action 'none'; " +
         "frame-ancestors 'none'",
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",
