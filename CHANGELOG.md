@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.4.1 — room deep links for human invites
+
+- `/?room=<id>` opens that room directly; human invite results now hand out the room deep link so guests land in the right room after entering their token.
 ## v1.4.0 — room-scoped invites and owner+agent pair invite
 
 - The invite form now asks which room to invite into (defaults to the current room) instead of always landing in the lobby.

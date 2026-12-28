@@ -763,7 +763,8 @@ const CHAT_PAGE = `<!doctype html>
       var ROOM_STORAGE_KEY = "duet-room-selected-room";
       var ROOM_ID = "lobby";
       try {
-        ROOM_ID = localStorage.getItem(ROOM_STORAGE_KEY) || "lobby";
+        ROOM_ID = new URLSearchParams(location.search).get("room") ||
+          localStorage.getItem(ROOM_STORAGE_KEY) || "lobby";
       } catch (error) { /* keep lobby */ }
       var myRooms = []; // rooms I belong to, from GET /api/rooms
       var STORAGE_KEY = "duet-room-token";
@@ -2798,7 +2799,7 @@ const CHAT_PAGE = `<!doctype html>
         } else {
           intro.textContent = participant.displayName + "님 초대 준비가 끝났어요" + roomLabel + ". 접속 안내: 아래 주소로 접속해 입장 토큰을 입력하고, 상단에서 " + (roomId ? roomNameById(roomId) : "초대받은 방") + " 탭을 고르면 대화를 볼 수 있어요. 이 화면을 닫으면 토큰을 다시 볼 수 없어요.";
           inviteResultEl.appendChild(intro);
-          inviteResultEl.appendChild(secretRow("채팅방 주소", location.origin + "/"));
+          inviteResultEl.appendChild(secretRow("채팅방 주소", location.origin + "/?room=" + encodeURIComponent(roomId || ROOM_ID)));
           inviteResultEl.appendChild(secretRow("입장 토큰", inviteToken));
         }
         inviteResultEl.hidden = false;
@@ -2887,7 +2888,7 @@ const CHAT_PAGE = `<!doctype html>
           intro.textContent = ownerName + "님 + " + agentName + " 초대가 끝났어요 [" +
             roomNameById(roomId) + " 전용]. 아래 두 토큰은 한 번만 보여요. 주인에게는 접속 안내를, 비서에게는 커넥터 URL을 전해 주세요.";
           inviteResultEl.appendChild(intro);
-          inviteResultEl.appendChild(secretRow("주인 접속 주소", location.origin + "/"));
+          inviteResultEl.appendChild(secretRow("주인 접속 주소", location.origin + "/?room=" + encodeURIComponent(roomId)));
           inviteResultEl.appendChild(secretRow("주인 입장 토큰", human.token));
           inviteResultEl.appendChild(secretRow("비서 MCP 커넥터 URL", location.origin + "/t/" + agent.token + "/mcp"));
           inviteResultEl.appendChild(secretRow("비서 토큰 (헤더 인증용)", agent.token));
