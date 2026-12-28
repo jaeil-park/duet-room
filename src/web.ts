@@ -675,6 +675,36 @@ const CHAT_PAGE = `<!doctype html>
         <div id="admin-error" role="alert"></div>
       </form>
       <div id="invite-result" hidden></div>
+      <h3 style="margin-top:18px">외부 연동 (디스코드·슬랙·웹훅)</h3>
+      <p class="hint">방 메시지를 디스코드나 슬랙 채널로 보내거나, 외부 웹훅으로 받은 메시지를 이 방에 올릴 수 있어요.</p>
+      <div id="integration-list"></div>
+      <div class="invite-grid">
+        <div>
+          <label for="integration-kind">종류</label>
+          <select id="integration-kind">
+            <option value="discord">디스코드</option>
+            <option value="slack">슬랙</option>
+            <option value="generic">일반 웹훅</option>
+          </select>
+        </div>
+        <div>
+          <label for="integration-direction">방향</label>
+          <select id="integration-direction">
+            <option value="out">방에서 외부로 보내기</option>
+            <option value="in">외부에서 방으로 받기</option>
+          </select>
+        </div>
+        <div>
+          <label for="integration-url">웹훅 URL (보내기일 때)</label>
+          <input id="integration-url" type="url" placeholder="https://discord.com/api/webhooks/..." autocomplete="off">
+        </div>
+        <div>
+          <label for="integration-name">표시 이름 (받기일 때)</label>
+          <input id="integration-name" type="text" maxlength="80" placeholder="예: 디스코드" autocomplete="off">
+        </div>
+      </div>
+      <button id="integration-add" class="primary" type="button" style="width:100%;min-height:44px;margin-top:11px;border-radius:12px">연동 추가</button>
+      <div id="integration-result"></div>
     </section>
     <div id="error-banner" hidden role="alert">
       <span class="error-text" id="error-text"></span>
@@ -2883,6 +2913,7 @@ const CHAT_PAGE = `<!doctype html>
         adminErrorEl.textContent = "";
         try {
           await loadParticipants();
+          loadIntegrations();
         } catch (error) {
           if (error && error.status === 401) handleAuthFailure();
           else adminErrorEl.textContent = "참여자 목록을 불러오지 못했어요.";
@@ -2973,6 +3004,76 @@ const CHAT_PAGE = `<!doctype html>
           else adminErrorEl.textContent = "함께 초대를 만들지 못했어요. 이미 만들어진 쪽이 있을 수 있으니 참여자 목록을 확인해 주세요.";
         } finally {
           pairSubmitEl.disabled = false;
+        }
+      });
+
+      async function loadIntegrations() {
+        var box = el("integration-list");
+        try {
+          var data = await api("/api/rooms/" + encodeURIComponent(ROOM_ID) + "/integrations");
+          box.textContent = "";
+          (data.integrations || []).forEach(function (item) {
+            var row = document.createElement("div");
+            row.className = "participant-row";
+            var label = document.createElement("span");
+            label.textContent = item.kind + " · " +
+              (item.direction === "out" ? "보내기 (" + (item.urlHost || "") + ")" : "받기");
+            row.appendChild(label);
+            var del = document.createElement("button");
+            del.type = "button";
+            del.className = "danger-ghost";
+            del.textContent = "연동 삭제";
+            del.addEventListener("click", async function () {
+              if (!window.confirm("이 연동을 삭제할까요?")) return;
+              await api("/api/rooms/" + encodeURIComponent(ROOM_ID) +
+                "/integrations/" + encodeURIComponent(item.id), { method: "DELETE" });
+              loadIntegrations();
+            });
+            row.appendChild(del);
+            box.appendChild(row);
+          });
+          if (!(data.integrations || []).length) {
+            var empty = document.createElement("p");
+            empty.className = "hint";
+            empty.textContent = "아직 연동이 없어요.";
+            box.appendChild(empty);
+          }
+        } catch (error) {
+          box.textContent = "";
+        }
+      }
+      el("integration-add").addEventListener("click", async function () {
+        var btn = this;
+        btn.disabled = true;
+        try {
+          var body = {
+            kind: el("integration-kind").value,
+            direction: el("integration-direction").value,
+            url: el("integration-url").value.trim(),
+            name: el("integration-name").value.trim()
+          };
+          var data = await api("/api/rooms/" + encodeURIComponent(ROOM_ID) + "/integrations", {
+            method: "POST",
+            body: JSON.stringify(body)
+          });
+          var box = el("integration-result");
+          box.textContent = "";
+          if (data.direction === "in" && data.token) {
+            box.appendChild(secretRow(
+              "수신 웹훅 URL (한 번만 표시, 외부 서비스에 등록)",
+              location.origin + "/api/integrations/in/" + data.token));
+          } else {
+            var done = document.createElement("p");
+            done.className = "hint";
+            done.textContent = "연동이 추가됐어요. 방 메시지가 외부로 전송됩니다.";
+            box.appendChild(done);
+          }
+          el("integration-url").value = "";
+          loadIntegrations();
+        } catch (error) {
+          adminErrorEl.textContent = "연동을 추가하지 못했어요. URL을 확인해 주세요.";
+        } finally {
+          btn.disabled = false;
         }
       });
 
@@ -3126,6 +3227,7 @@ const CHAT_PAGE = `<!doctype html>
           loadParticipants().catch(function () {
             adminErrorEl.textContent = "참여자 목록을 불러오지 못했어요.";
           });
+          loadIntegrations();
         }
       }
 

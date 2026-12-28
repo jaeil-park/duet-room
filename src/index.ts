@@ -71,6 +71,13 @@ import {
 } from "./approvals.js";
 import { authenticate } from "./auth.js";
 import { createRoomInvite, joinWithInvite } from "./invites.js";
+import {
+  createIntegration,
+  deleteIntegration,
+  dispatchIntegrations,
+  listIntegrations,
+  receiveIntegration,
+} from "./integrations.js";
 import { cleanupUnattachedFiles, downloadFile, uploadFile } from "./files.js";
 import { buildMcpServer } from "./mcp.js";
 import { notifyMention } from "./notify.js";
@@ -500,6 +507,41 @@ async function handleApi(
   if (
     parts.length === 4 &&
     parts[1] === "rooms" &&
+    parts[3] === "integrations" &&
+    request.method === "GET"
+  ) {
+    return json({ integrations: await listIntegrations(env, participant, decodeURIComponent(parts[2])) });
+  }
+
+  if (
+    parts.length === 4 &&
+    parts[1] === "rooms" &&
+    parts[3] === "integrations" &&
+    request.method === "POST"
+  ) {
+    const payload = (await readJsonBody(request)) as {
+      kind?: unknown; direction?: unknown; url?: unknown; name?: unknown;
+    } | null;
+    return json(
+      await createIntegration(env, participant, decodeURIComponent(parts[2]), payload ?? {}),
+      201,
+    );
+  }
+
+  if (
+    parts.length === 5 &&
+    parts[1] === "rooms" &&
+    parts[3] === "integrations" &&
+    request.method === "DELETE"
+  ) {
+    return json(
+      await deleteIntegration(env, participant, decodeURIComponent(parts[2]), decodeURIComponent(parts[4])),
+    );
+  }
+
+  if (
+    parts.length === 4 &&
+    parts[1] === "rooms" &&
     parts[3] === "invite-code" &&
     request.method === "POST"
   ) {
@@ -594,6 +636,7 @@ async function handleApi(
       );
       notifyMention(env, ctx, sent);
       dispatchWebhooks(env, ctx, "message.created", sent);
+      dispatchIntegrations(env, ctx, sent);
       return json({ sent }, 201);
     }
     if (action === "files" && request.method === "POST") {
@@ -845,6 +888,18 @@ export default {
           agentName: payload?.agent_name,
           agentType: payload?.agent_type,
         }), 201);
+      } catch (err) {
+        if (err instanceof RoomError) return json({ error: err.message }, err.status);
+        console.error("duet-room error", err);
+        return json({ error: "Internal error" }, 500);
+      }
+    }
+
+    const inMatch = url.pathname.match(/^\/api\/integrations\/in\/([^/]+)$/);
+    if (inMatch && request.method === "POST") {
+      try {
+        const payload = (await readJsonBody(request)) as Record<string, unknown> | null;
+        return json(await receiveIntegration(env, decodeURIComponent(inMatch[1]), payload));
       } catch (err) {
         if (err instanceof RoomError) return json({ error: err.message }, err.status);
         console.error("duet-room error", err);

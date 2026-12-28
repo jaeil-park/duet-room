@@ -21,6 +21,7 @@ import {
 } from "./rooms.js";
 import { notifyMention } from "./notify.js";
 import { dispatchWebhooks } from "./webhooks.js";
+import { dispatchIntegrations } from "./integrations.js";
 import type { Env, Message, Participant, RoomStatus } from "./types.js";
 import { VERSION } from "./version.js";
 
@@ -287,6 +288,7 @@ export function buildMcpServer(
       );
       notifyMention(env, ctx, sent);
       dispatchWebhooks(env, ctx, "message.created", sent);
+      dispatchIntegrations(env, ctx, sent);
       return jsonResult({ sent: compact ? compactMessage(sent) : sent });
     },
   );

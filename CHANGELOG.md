@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.7.0 — Discord/Slack/webhook integrations (phase 1)
+
+- Per-room integrations managed from participant management: outgoing Discord, Slack, or generic webhooks receive room messages; incoming webhook URLs post external payloads (Discord content, Slack text, generic body) into the room as a named integration participant.
+- Webhook URLs are never echoed back in full; incoming tokens are hashed and shown once. Migration 0015 adds integrations.
 ## v1.6.0 — self-service invite links
 
 - Room managers can mint a one-time (configurable uses/expiry) invite link from participant management. The invitee opens it, enters their own name and their representative agent name/type, and both accounts are created in that room only, with tokens shown once and the human token saved in their browser.

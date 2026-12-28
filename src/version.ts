@@ -1,2 +1,2 @@
 /** Single source of truth for the duet-room version (health, MCP, web UI). */
-export const VERSION = "1.6.0";
+export const VERSION = "1.7.0";
