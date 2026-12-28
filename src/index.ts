@@ -14,9 +14,10 @@
  *   DELETE /api/rooms/:id                 admin: delete room (not lobby)
  *   GET  /api/rooms/:id/messages          for clients that speak plain HTTP
  *   POST /api/rooms/:id/messages          (the Muse client in client/)
- *   GET  /api/rooms/:id/status
+ *   GET  /api/rooms/:id/status            ?lite=1 skips the message COUNT
  *   GET  /api/rooms/:id/sync              incremental poll: new messages
  *                                         + reactions/pin state
+ *                                         (?state=0: new messages only)
  *   GET  /api/rooms/:id/pulse             activity metadata only
  *                                         (counts/last id/sender/mentions/time),
  *                                         gated by the PULSE_KEY secret
@@ -656,7 +657,11 @@ async function handleApi(
       return json({ file: uploaded }, 201);
     }
     if (action === "status" && request.method === "GET") {
-      return json(await roomStatus(env, participant, roomId));
+      return json(
+        await roomStatus(env, participant, roomId, {
+          lite: url.searchParams.get("lite") === "1",
+        }),
+      );
     }
     if (action === "sync" && request.method === "GET") {
       return json(
@@ -666,6 +671,7 @@ async function handleApi(
           roomId,
           Number(url.searchParams.get("since") ?? 0),
           Number(url.searchParams.get("limit") ?? 200),
+          { state: url.searchParams.get("state") !== "0" },
         ),
       );
     }

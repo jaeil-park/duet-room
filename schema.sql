@@ -76,6 +76,14 @@ CREATE INDEX IF NOT EXISTS idx_message_mentions_participant
 
 CREATE INDEX IF NOT EXISTS idx_messages_room_id ON messages (room_id, id);
 
+-- Hot polling paths (migration 0017): each member's last message time
+-- in room_status, and the edited/deleted set in sync (partial index).
+CREATE INDEX IF NOT EXISTS idx_messages_room_author
+  ON messages (room_id, author_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_changed
+  ON messages (room_id)
+  WHERE edited_at IS NOT NULL OR deleted_at IS NOT NULL;
+
 -- File attachments: bytes in Workers KV (binding FILES, key = id);
 -- message_id is NULL between upload and the message that sends it.
 CREATE TABLE IF NOT EXISTS attachments (

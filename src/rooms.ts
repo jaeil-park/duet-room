@@ -1295,6 +1295,7 @@ export async function roomStatus(
   env: Env,
   participant: Participant,
   roomId: string,
+  options: { lite?: boolean } = {},
 ): Promise<RoomStatus> {
   const room = await requireMembership(env, participant, roomId);
 
@@ -1320,12 +1321,16 @@ export async function roomStatus(
       last_message_at: string | null;
     }>();
 
-  const totals = await env.DB.prepare(
-    `SELECT COUNT(*) AS message_count, MAX(created_at) AS last_activity_at
-       FROM messages WHERE room_id = ?`,
-  )
-    .bind(roomId)
-    .first<{ message_count: number; last_activity_at: string | null }>();
+  // COUNT(*) reads every message row in the room, so the web client's
+  // frequent poll asks for `lite` and skips it (D1 bills rows read).
+  const totals = options.lite
+    ? null
+    : await env.DB.prepare(
+        `SELECT COUNT(*) AS message_count, MAX(created_at) AS last_activity_at
+           FROM messages WHERE room_id = ?`,
+      )
+        .bind(roomId)
+        .first<{ message_count: number; last_activity_at: string | null }>();
 
   let pinnedMessage: Message | null = null;
   if (room.pinnedMessageId !== null) {
@@ -1338,13 +1343,16 @@ export async function roomStatus(
   const myReceipt =
     results.find((r) => r.id === participant.id)?.last_read_message_id ?? 0;
   const mentionTotals = await env.DB.prepare(
+    // CROSS JOIN pins the join order: walk only this participant's
+    // unread mentions (idx_message_mentions_participant), not the room.
     `SELECT COUNT(*) AS mention_count
        FROM message_mentions mm
-       JOIN messages msg ON msg.id = mm.message_id
-      WHERE msg.room_id = ? AND mm.participant_id = ?
-        AND mm.message_id > ? AND msg.author_id != ?`,
+       CROSS JOIN messages msg
+      WHERE msg.id = mm.message_id
+        AND mm.participant_id = ? AND mm.message_id > ?
+        AND msg.room_id = ? AND msg.author_id != ?`,
   )
-    .bind(roomId, participant.id, myReceipt, participant.id)
+    .bind(participant.id, myReceipt, roomId, participant.id)
     .first<{ mention_count: number }>();
 
   return {
@@ -1376,8 +1384,12 @@ export async function roomStatus(
           : "member") as RoomRole,
       };
     }),
-    messageCount: totals?.message_count ?? 0,
-    lastActivityAt: totals?.last_activity_at ?? null,
+    ...(totals
+      ? {
+          messageCount: totals.message_count ?? 0,
+          lastActivityAt: totals.last_activity_at ?? null,
+        }
+      : {}),
     pinnedMessage,
     mentionsForMe: mentionTotals?.mention_count ?? 0,
   };
@@ -1457,6 +1469,7 @@ export async function syncRoom(
   roomId: string,
   since = 0,
   limit = 200,
+  options: { state?: boolean } = {},
 ): Promise<RoomSync> {
   const room = await requireMembership(env, participant, roomId);
   const cappedLimit = Math.min(Math.max(limit, 1), MAX_READ_LIMIT);
@@ -1467,12 +1480,31 @@ export async function syncRoom(
     { since, limit: cappedLimit, fromStart: true },
   );
 
+  // state=false: new messages only. Reactions and edits of older
+  // messages are the expensive part, so frequent pollers ask for them
+  // only every few polls (D1 bills rows read).
+  if (options.state === false) {
+    return {
+      messages,
+      nextCursor,
+      hasMore: messages.length === cappedLimit,
+      reactions: null,
+      pinnedMessageId: room.pinnedMessageId,
+      changed: [],
+    };
+  }
+
   const { results: reactionRows } = await env.DB.prepare(
+    // CROSS JOIN pins the join order: walk the (few) reactions and look
+    // each message up by id, instead of scanning every message in the
+    // room on every poll. Rows read ~ reactions, not messages.
     `SELECT r.message_id, r.emoji, r.participant_id, p.display_name
        FROM reactions r
-       JOIN messages msg ON msg.id = r.message_id
-       JOIN participants p ON p.id = r.participant_id
-      WHERE msg.room_id = ?
+       CROSS JOIN messages msg
+       CROSS JOIN participants p
+      WHERE msg.id = r.message_id
+        AND p.id = r.participant_id
+        AND msg.room_id = ?
       ORDER BY r.message_id, r.created_at, r.participant_id`,
   )
     .bind(roomId)

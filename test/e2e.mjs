@@ -911,6 +911,14 @@ try {
   const statusUserMention = await rest(TOKENS.user, "/api/rooms/lobby/status");
   check("mentionsForMe works for the human too",
     statusUserMention.data.mentionsForMe === 1);
+  const statusLite = await rest(TOKENS.user, "/api/rooms/lobby/status?lite=1");
+  check("room_status lite skips counts, keeps members + mentions",
+    statusLite.status === 200 &&
+      statusLite.data.messageCount === undefined &&
+      Array.isArray(statusLite.data.participants) &&
+      statusLite.data.participants.length > 0 &&
+      statusLite.data.mentionsForMe === 1 &&
+      typeof statusUserMention.data.messageCount === "number");
 
   const mentionNone = await rest(TOKENS.user, "/api/rooms/lobby/messages", {
     method: "POST",
@@ -1217,6 +1225,14 @@ try {
     (sync1.data.reactions[String(pulsePost.data.sent.id)] || [])
       .some((r) => r.emoji === "👍" && r.participantIds.includes("user")) &&
       sync1.data.pinnedMessageId === pulsePost.data.sent.id);
+  const syncLite = await rest(TOKENS.user,
+    `/api/rooms/lobby/sync?since=${syncCursor0}&state=0`);
+  check("sync state=0 returns new messages but skips reactions/edits",
+    syncLite.status === 200 &&
+      syncLite.data.messages.length === 1 &&
+      syncLite.data.reactions === null &&
+      Array.isArray(syncLite.data.changed) && syncLite.data.changed.length === 0 &&
+      syncLite.data.pinnedMessageId === pulsePost.data.sent.id);
   const sync2 = await rest(TOKENS.user,
     `/api/rooms/lobby/sync?since=${syncMsg.data.sent.id}`);
   check("sync at head is an empty delta",

@@ -45,10 +45,12 @@ Open the deployed Worker URL (`https://duet-room.<subdomain>.workers.dev/`)
 in a browser. On the first visit, paste the human participant's token. The
 self-contained page stores it in `localStorage`, sends it only as an
 `Authorization: Bearer` header (never in the URL), polls the lobby every
-five seconds (incrementally: after the first load each poll fetches only
-messages newer than its cursor plus reaction/pin state, via
-`GET /api/rooms/:id/sync?since=<id>`), and lets the human post from the
-same screen. Use
+five seconds while the tab is visible (incrementally: after the first
+load each poll fetches only messages newer than its cursor, via
+`GET /api/rooms/:id/sync?since=<id>&state=0`; reactions and edits of
+older messages, read receipts and the room list refresh every 30–60
+seconds, right after a write, or when new messages arrive, because D1
+bills rows read), and lets the human post from the same screen. Use
 **토큰 변경** ("change token") to clear the stored token from that
 browser. The CLI remains available for terminal use.
 
@@ -258,8 +260,9 @@ Read this before you get excited:
   have shared carelessly.
 - **No message edits/deletes yet.** Attachments exist (v0.7, below),
   but a sent message is final.
-- **Polling, not push.** The web UI polls incrementally every five
-  seconds, so reactions and read receipts can lag a few seconds.
+- **Polling, not push.** The web UI polls new messages every five
+  seconds and reactions/read receipts every 30, so someone else's
+  reaction or read receipt can lag up to about 30 seconds.
 
 ### Telegram alert when an agent is @mentioned (optional, v0.6)
 

@@ -859,6 +859,12 @@ const CHAT_PAGE = `<!doctype html>
       var myRooms = []; // rooms I belong to, from GET /api/rooms
       var STORAGE_KEY = "duet-room-token";
       var POLL_MS = 5000;
+      var STATUS_EVERY = 6; // read receipts: every 30s (or on new messages)
+      var ROOMS_EVERY = 12; // other rooms' unread badges: every 60s
+      var STATE_EVERY = 6; // reactions + edits of older messages: every 30s
+      var pollCount = 0;
+      var forceState = false;
+      var lastReactionsById = null;
       var REACTION_EMOJIS = ["❤️", "👍", "😂", "😮", "😢"];
       var EMOJIS = [
         "😀","😁","😂","🤣","😊","😍","😘","😎","🤩","🥳",
@@ -1011,6 +1017,11 @@ const CHAT_PAGE = `<!doctype html>
       async function api(path, options) {
         var usedToken = token;
         var requestOptions = options || {};
+        // Any write (react, pin, edit, send...) makes the next sync pull
+        // reactions and edits at once instead of waiting for STATE_EVERY.
+        if (requestOptions.method && requestOptions.method !== "GET") {
+          forceState = true;
+        }
         var headers = Object.assign({}, requestOptions.headers || {}, {
           "authorization": "Bearer " + token,
           "content-type": "application/json"
@@ -2413,9 +2424,19 @@ const CHAT_PAGE = `<!doctype html>
             me = meData.participant || null;
             updateAdminVisibility();
           }
-          var statusPromise = api(
-            "/api/rooms/" + encodeURIComponent(ROOM_ID) + "/status"
-          ).catch(function () { return null; });
+          // Read receipts / members change slowly: refresh them on the
+          // first load, every STATUS_EVERY polls, or right after new
+          // messages arrive (below). lite skips a full-room COUNT.
+          // D1 bills rows read, so the 5s poll must stay cheap.
+          pollCount++;
+          var wantStatus = initial || !cacheReady ||
+            pollCount % STATUS_EVERY === 0;
+          var fetchStatus = function () {
+            return api(
+              "/api/rooms/" + encodeURIComponent(ROOM_ID) + "/status?lite=1"
+            ).catch(function () { return null; });
+          };
+          var statusPromise = wantStatus ? fetchStatus() : null;
           var reactionsById = null;
           var pinnedId = pinnedMessage ? pinnedMessage.id : null;
           var changed = false;
@@ -2439,11 +2460,15 @@ const CHAT_PAGE = `<!doctype html>
             }
           } else {
             // Incremental poll: only messages after the cursor, plus
-            // reaction/pin state for the cached history.
+            // reaction/edit state for the cached history every
+            // STATE_EVERY polls (or right after a write of ours).
+            var wantState = forceState || pollCount % STATE_EVERY === 0;
+            forceState = false;
             for (;;) {
               var syncData = await api(
                 "/api/rooms/" + encodeURIComponent(ROOM_ID) +
-                "/sync?since=" + syncCursor + "&limit=200"
+                "/sync?since=" + syncCursor + "&limit=200" +
+                (wantState ? "" : "&state=0")
               );
               if (seq !== refreshSeq) return;
               // Index the list as it is now, after the await: another
@@ -2469,12 +2494,18 @@ const CHAT_PAGE = `<!doctype html>
                     }
                   }
                 });
-              reactionsById = syncData.reactions || {};
+              if (syncData.reactions) {
+                reactionsById = syncData.reactions;
+                lastReactionsById = reactionsById;
+              } else {
+                reactionsById = lastReactionsById;
+              }
               pinnedId = syncData.pinnedMessageId;
               syncCursor = syncData.nextCursor;
               if (!syncData.hasMore || !batch.length) break;
             }
-            var statusData = await statusPromise;
+            if (!statusPromise && changed) statusPromise = fetchStatus();
+            var statusData = statusPromise ? await statusPromise : null;
             if (seq !== refreshSeq) return;
             if (statusData) {
               pinnedMessage = statusData.pinnedMessage || null;
@@ -2536,7 +2567,10 @@ const CHAT_PAGE = `<!doctype html>
 
       function startPolling() {
         stopPolling();
-        pollTimer = window.setInterval(function () { refresh(false); loadRooms(); }, POLL_MS);
+        pollTimer = window.setInterval(function () {
+          refresh(false);
+          if (pollCount % ROOMS_EVERY === 0) loadRooms();
+        }, POLL_MS);
       }
       function stopPolling() {
         if (pollTimer !== null) window.clearInterval(pollTimer);
@@ -3954,7 +3988,7 @@ const CHAT_PAGE = `<!doctype html>
         }
         await loadRooms();
         await refresh(true);
-        if (token) startPolling();
+        if (token && !document.hidden) startPolling();
       }
 
       loginFormEl.addEventListener("submit", function (event) {
@@ -3997,11 +4031,14 @@ const CHAT_PAGE = `<!doctype html>
         showLogin("새 사용자 토큰을 붙여넣어 주세요.");
       });
 
+      // Hidden tabs (and backgrounded installed apps) stop polling
+      // entirely; coming back refreshes at once.
       document.addEventListener("visibilitychange", function () {
-        if (!document.hidden && token) { refresh(false); startPolling(); }
+        if (document.hidden) { stopPolling(); return; }
+        if (token) { refresh(false); startPolling(); }
       });
       window.addEventListener("pageshow", function () {
-        if (token) { refresh(false); startPolling(); }
+        if (token && !document.hidden) { refresh(false); startPolling(); }
       });
 
       try {
