@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.8.0 — community PRs integrated (yj9404)
+
+- Markdown rendering in chat messages (PR #6): bold/italic/code/lists/tables/quotes/links, built with DOM text nodes only, no innerHTML.
+- upload_file MCP tool (PR #7): content_text, content_base64, or public https url with SSRF guards; same allowlist, size cap, quota, and membership checks as REST.
+- Fix duplicate messages after a stalled poll (PR #5) and keep text selection while drag-selecting (PR #3).
 ## v1.7.0 — Discord/Slack/webhook integrations (phase 1)
 
 - Per-room integrations managed from participant management: outgoing Discord, Slack, or generic webhooks receive room messages; incoming webhook URLs post external payloads (Discord content, Slack text, generic body) into the room as a named integration participant.

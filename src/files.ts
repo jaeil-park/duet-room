@@ -295,3 +295,187 @@ export async function cleanupUnattachedFiles(
   }
   return { deleted };
 }
+
+/**
+ * Inputs an MCP client can hand over in place of multipart: exactly
+ * one of base64 bytes, plain UTF-8 text, or a public https URL the
+ * server fetches. Every path ends in uploadFile, so the allowlist,
+ * size cap, daily quota and membership checks are the same as REST.
+ */
+export interface FileSource {
+  contentBase64?: string;
+  contentText?: string;
+  url?: string;
+}
+
+export const MAX_REMOTE_REDIRECTS = 3;
+const REMOTE_FETCH_TIMEOUT_MS = 15_000;
+
+/** Bytes from a base64 string (a data: URL prefix is accepted). */
+export function decodeBase64(raw: string): Uint8Array {
+  const body = raw.replace(/^data:[^,]*;base64,/i, "").replace(/\s+/g, "");
+  // Reject before decoding: 4 chars carry 3 bytes.
+  if (Math.floor((body.length * 3) / 4) > MAX_FILE_BYTES + 2) {
+    throw new RoomError("파일이 너무 커요. 최대 10MB까지 올릴 수 있어요.", 413);
+  }
+  let binary: string;
+  try {
+    binary = atob(body);
+  } catch {
+    throw new RoomError("content_base64가 올바른 base64가 아니에요.", 400);
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function ipv4Parts(host: string): number[] | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return null;
+  const parts = m.slice(1).map(Number);
+  return parts.every((n) => n <= 255) ? parts : null;
+}
+
+/** Loopback, private, link-local, CGNAT, multicast and reserved IPv4. */
+function isNonPublicIpv4([a, b]: number[]): boolean {
+  return (
+    a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19))
+  );
+}
+
+/**
+ * Validate a URL the server is about to fetch for a client (SSRF
+ * guard). https only on the default port, no credentials, no IP
+ * literals other than public IPv4, no local-only hostnames, and not
+ * this deployment itself. Workers egress cannot reach private networks
+ * anyway; this keeps the rule explicit and portable.
+ */
+export function assertFetchableUrl(raw: string, selfHost?: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new RoomError("url이 올바른 주소가 아니에요.", 400);
+  }
+  if (url.protocol !== "https:") {
+    throw new RoomError("url은 https:// 주소만 받아요.", 400);
+  }
+  if (url.username || url.password || (url.port && url.port !== "443")) {
+    throw new RoomError("url에 계정 정보나 다른 포트를 넣을 수 없어요.", 400);
+  }
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  const blockedName =
+    !host.includes(".") ||
+    host === "localhost" ||
+    /\.(localhost|local|internal|intranet|lan|home|corp|arpa)$/.test(host);
+  const ipv4 = ipv4Parts(host);
+  if (
+    blockedName ||
+    host.startsWith("[") ||
+    (ipv4 && isNonPublicIpv4(ipv4)) ||
+    (selfHost && host === selfHost.toLowerCase())
+  ) {
+    throw new RoomError("그 주소에서는 파일을 가져올 수 없어요. 공개 https 주소만 돼요.", 400);
+  }
+  return url;
+}
+
+/** Fetch a public https file, re-checking every redirect, capped at 10MB. */
+export async function fetchRemoteFile(
+  raw: string,
+  selfHost?: string,
+): Promise<{ bytes: Uint8Array; name: string }> {
+  let url = assertFetchableUrl(raw, selfHost);
+  const signal = AbortSignal.timeout(REMOTE_FETCH_TIMEOUT_MS);
+  let res: Response | null = null;
+  for (let hop = 0; hop <= MAX_REMOTE_REDIRECTS; hop++) {
+    res = await fetch(url.toString(), {
+      redirect: "manual",
+      signal,
+      headers: { "user-agent": "duet-room-file-fetch" },
+    }).catch(() => {
+      throw new RoomError("url에서 파일을 받지 못했어요.", 502);
+    });
+    if (res.status < 300 || res.status >= 400) break;
+    const location = res.headers.get("location");
+    if (!location || hop === MAX_REMOTE_REDIRECTS) {
+      throw new RoomError("url이 너무 여러 번 다른 주소로 넘어가요.", 502);
+    }
+    url = assertFetchableUrl(new URL(location, url).toString(), selfHost);
+  }
+  if (!res || !res.ok || !res.body) {
+    throw new RoomError(`url에서 파일을 받지 못했어요. (HTTP ${res?.status ?? "?"})`, 502);
+  }
+  const declared = Number(res.headers.get("content-length") ?? 0);
+  if (declared > MAX_FILE_BYTES) {
+    await res.body.cancel().catch(() => {});
+    throw new RoomError("파일이 너무 커요. 최대 10MB까지 올릴 수 있어요.", 413);
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_FILE_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw new RoomError("파일이 너무 커요. 최대 10MB까지 올릴 수 있어요.", 413);
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    bytes.set(c, offset);
+    offset += c.byteLength;
+  }
+  const lastSegment = decodeURIComponent(url.pathname.split("/").pop() ?? "");
+  return { bytes, name: lastSegment };
+}
+
+/**
+ * Upload from a FileSource (MCP path). The filename decides the type,
+ * exactly as with multipart; for a URL it defaults to the URL's last
+ * path segment.
+ */
+export async function uploadFromSource(
+  env: Env,
+  participant: Participant,
+  roomId: string,
+  filename: string | undefined,
+  source: FileSource,
+  selfHost?: string,
+): Promise<Attachment> {
+  const given = [source.contentBase64, source.contentText, source.url]
+    .filter((v) => v !== undefined).length;
+  if (given !== 1) {
+    throw new RoomError(
+      "content_base64, content_text, url 중 하나만 넣어주세요.",
+      400,
+    );
+  }
+  // Membership first, so a non-member never makes the server fetch.
+  await requireMembership(env, participant, roomId);
+
+  let bytes: Uint8Array;
+  let name = filename?.trim() ?? "";
+  if (source.contentBase64 !== undefined) {
+    bytes = decodeBase64(source.contentBase64);
+  } else if (source.contentText !== undefined) {
+    bytes = new TextEncoder().encode(source.contentText);
+  } else {
+    const fetched = await fetchRemoteFile(source.url!, selfHost);
+    bytes = fetched.bytes;
+    if (!name) name = fetched.name;
+  }
+  if (!name) {
+    throw new RoomError("filename을 넣어주세요. 확장자로 파일 종류를 정해요.", 400);
+  }
+  return uploadFile(env, participant, roomId, new File([bytes], name));
+}
