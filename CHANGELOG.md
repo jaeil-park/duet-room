@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.4.3 — Enter sends, Shift+Enter for newline
+
+- Composer: plain Enter now sends and Shift+Enter inserts a newline (reversing the earlier button-only send). IME composition Enter still only confirms the syllable, and the mention popup still uses Enter to pick a participant.
 ## v1.4.2 — participant list scoped to the current room
 
 - Participant management now lists only the current room's members and notes how many other-room-only participants are hidden, instead of showing everyone on the server in every room.

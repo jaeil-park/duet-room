@@ -695,7 +695,7 @@ const CHAT_PAGE = `<!doctype html>
       <input id="file-input" type="file" multiple hidden
         accept="image/png,image/jpeg,image/gif,image/webp,.pdf,.txt,.md,.csv,.json,.zip,.mp3,.wav,.mp4,.docx,.xlsx,.pptx">
       <button id="emoji-toggle" type="button" aria-label="이모티콘 열기">😊</button>
-      <textarea id="message-input" rows="1" maxlength="8000" placeholder="메시지를 입력하세요 (@로 멘션, 파일은 📎·드래그·붙여넣기)" aria-label="메시지 입력"></textarea>
+      <textarea id="message-input" rows="1" maxlength="8000" placeholder="메시지를 입력하세요 (Enter 보내기, Shift+Enter 줄바꿈, @로 멘션)" aria-label="메시지 입력"></textarea>
       <button id="send" class="primary" type="submit">보내기</button>
     </form>
   </main>
@@ -2320,10 +2320,16 @@ const CHAT_PAGE = `<!doctype html>
             return;
           }
         }
-        // Enter inserts a newline (default textarea behavior); sending
-        // is only via the 보내기 button, so a stray keypad Enter while
-        // composing cannot post a half-written message. The mention
-        // popup above still uses Enter to pick a participant.
+        // Enter sends, Shift+Enter inserts a newline. While an IME
+        // composition is active (Korean input), Enter only confirms
+        // the syllable and must not send. The mention popup above
+        // still uses Enter to pick a participant.
+        if (event.key === "Enter" && !event.shiftKey &&
+            !event.isComposing && event.keyCode !== 229) {
+          event.preventDefault();
+          if (composerEl.requestSubmit) composerEl.requestSubmit();
+          else sendEl.click();
+        }
       });
 
       async function sendText(text, attachmentIds) {
