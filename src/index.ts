@@ -70,6 +70,7 @@ import {
   setupTelegramWebhook,
 } from "./approvals.js";
 import { authenticate } from "./auth.js";
+import { createRoomInvite, joinWithInvite } from "./invites.js";
 import { cleanupUnattachedFiles, downloadFile, uploadFile } from "./files.js";
 import { buildMcpServer } from "./mcp.js";
 import { notifyMention } from "./notify.js";
@@ -497,6 +498,24 @@ async function handleApi(
   }
 
   if (
+    parts.length === 4 &&
+    parts[1] === "rooms" &&
+    parts[3] === "invite-code" &&
+    request.method === "POST"
+  ) {
+    const payload = (await readJsonBody(request)) as {
+      max_uses?: unknown; expires_in_days?: unknown;
+    } | null;
+    return json(
+      await createRoomInvite(env, participant, decodeURIComponent(parts[2]), {
+        maxUses: payload?.max_uses,
+        expiresInDays: payload?.expires_in_days,
+      }),
+      201,
+    );
+  }
+
+  if (
     parts.length === 5 &&
     parts[1] === "rooms" &&
     parts[3] === "members" &&
@@ -813,6 +832,24 @@ export default {
         },
         404,
       );
+    }
+
+    if (url.pathname === "/api/join" && request.method === "POST") {
+      try {
+        const payload = (await readJsonBody(request)) as {
+          code?: unknown; owner_name?: unknown; agent_name?: unknown; agent_type?: unknown;
+        } | null;
+        return json(await joinWithInvite(env, {
+          code: payload?.code,
+          ownerName: payload?.owner_name,
+          agentName: payload?.agent_name,
+          agentType: payload?.agent_type,
+        }), 201);
+      } catch (err) {
+        if (err instanceof RoomError) return json({ error: err.message }, err.status);
+        console.error("duet-room error", err);
+        return json({ error: "Internal error" }, 500);
+      }
     }
 
     const participant = await authenticate(env, request);

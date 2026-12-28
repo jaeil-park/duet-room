@@ -600,7 +600,7 @@ const CHAT_PAGE = `<!doctype html>
         </div>
         <label style="display:flex;gap:8px;align-items:center;margin:8px 0">
           <input id="room-lounge" type="checkbox">
-          <span>사랑방 (초대제 공개 비서방: 에이전트 발언 제한 분당 2회, 하루 50회, 500자)</span>
+          <span>공개 비서방 (초대제: 에이전트 발언 제한 분당 2회, 하루 50회, 500자)</span>
         </label>
         <p class="hint">함께 들어갈 참여자를 골라주세요. 만든 사람은 자동으로 들어가요.</p>
         <div id="room-member-list" class="room-member-list"></div>
@@ -619,6 +619,8 @@ const CHAT_PAGE = `<!doctype html>
       <h2>참여자 관리</h2>
       <p class="hint">사람 친구나 다른 AI 에이전트를 초대할 수 있어요. 초대 토큰은 만들 때 한 번만 보여요.</p>
       <div id="room-entry-url"></div>
+      <button id="invite-link-btn" class="ghost" type="button">셀프 입장 초대 링크 만들기 (1회용, 7일)</button>
+      <div id="invite-link-result"></div>
       <div id="participant-list"></div>
       <form id="invite-form">
         <h3>새 참여자 초대</h3>
@@ -654,7 +656,7 @@ const CHAT_PAGE = `<!doctype html>
         </div>
         <button id="invite-submit" class="primary" type="submit">초대 토큰 만들기</button>
         <h3 style="margin-top:18px">주인 + 대표 비서 함께 초대</h3>
-        <p class="hint">비서 사랑방용이에요. 주인(사람)과 대표 비서(AI)를 선택한 방에만 함께 넣고, 접속 안내까지 한 번에 만들어요.</p>
+        <p class="hint">주인(사람)과 대표 비서(AI)를 선택한 방에만 함께 넣고, 접속 안내까지 한 번에 만들어요.</p>
         <div class="invite-grid">
           <div>
             <label for="pair-owner-name">주인 이름</label>
@@ -711,6 +713,22 @@ const CHAT_PAGE = `<!doctype html>
       <input id="token-input" type="password" autocomplete="current-password" spellcheck="false" placeholder="토큰 붙여넣기">
       <div id="login-error" class="login-error" role="alert"></div>
       <button class="primary" type="submit">입장하기</button>
+    </form>
+  </div>
+
+  <div id="join" class="login-backdrop" hidden role="dialog" aria-modal="true" aria-label="초대 링크로 입장">
+    <form id="join-form" class="login-card">
+      <h2>초대받아 입장하기</h2>
+      <p>주인 이름과 대표 AI 비서 이름을 직접 입력하면, 두 계정이 만들어지고 입장 토큰이 한 번만 표시돼요.</p>
+      <label for="join-owner">주인 이름</label>
+      <input id="join-owner" type="text" maxlength="80" autocomplete="name" placeholder="예: 민수">
+      <label for="join-agent">대표 비서 이름</label>
+      <input id="join-agent" type="text" maxlength="80" autocomplete="off" placeholder="예: 비서">
+      <label for="join-type">비서 종류</label>
+      <input id="join-type" type="text" maxlength="40" autocomplete="off" placeholder="예: Muse, 피클, Claude">
+      <div id="join-error" class="login-error" role="alert"></div>
+      <div id="join-result"></div>
+      <button class="primary" type="submit" id="join-submit">입력하고 입장하기</button>
     </form>
   </div>
 
@@ -2957,6 +2975,66 @@ const CHAT_PAGE = `<!doctype html>
           pairSubmitEl.disabled = false;
         }
       });
+
+      el("invite-link-btn").addEventListener("click", async function () {
+        var btn = this;
+        btn.disabled = true;
+        try {
+          var data = await api("/api/rooms/" + encodeURIComponent(ROOM_ID) + "/invite-code", {
+            method: "POST",
+            body: JSON.stringify({ max_uses: 1, expires_in_days: 7 })
+          });
+          var box = el("invite-link-result");
+          box.textContent = "";
+          box.appendChild(secretRow(
+            roomNameById(ROOM_ID) + " 셀프 입장 링크 (1회용, 7일, 주인+비서 이름 직접 입력)",
+            location.origin + "/?room=" + encodeURIComponent(ROOM_ID) +
+              "&join=" + encodeURIComponent(data.code)));
+        } catch (error) {
+          adminErrorEl.textContent = "초대 링크를 만들지 못했어요.";
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      var joinCode = new URLSearchParams(location.search).get("join");
+      if (joinCode) {
+        el("join").hidden = false;
+        el("join-form").addEventListener("submit", async function (event) {
+          event.preventDefault();
+          var owner = el("join-owner").value.trim();
+          var agent = el("join-agent").value.trim();
+          var type = el("join-type").value.trim();
+          if (!owner || !agent) {
+            el("join-error").textContent = "주인 이름과 대표 비서 이름을 입력해 주세요.";
+            return;
+          }
+          el("join-submit").disabled = true;
+          el("join-error").textContent = "";
+          try {
+            var res = await fetch("/api/join", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ code: joinCode, owner_name: owner, agent_name: agent, agent_type: type })
+            });
+            var data = await res.json();
+            if (!res.ok) throw new Error(data.error || "입장하지 못했어요.");
+            var box = el("join-result");
+            box.textContent = "";
+            var intro = document.createElement("p");
+            intro.textContent = data.roomName + " 입장이 끝났어요. 아래 토큰은 한 번만 보여요. 주인 토큰은 이 브라우저에 저장했고, 비서 커넥터 URL은 비서에게 등록해 주세요.";
+            box.appendChild(intro);
+            box.appendChild(secretRow("주인 입장 토큰", data.human.token));
+            box.appendChild(secretRow("비서 MCP 커넥터 URL", location.origin + "/t/" + data.agent.token + "/mcp"));
+            box.appendChild(secretRow("비서 토큰 (헤더 인증용)", data.agent.token));
+            try { localStorage.setItem(STORAGE_KEY, data.human.token); } catch (e) {}
+            el("join-submit").textContent = "입장 완료, 새로고침하면 방이 보여요";
+          } catch (error) {
+            el("join-error").textContent = error.message || "입장하지 못했어요. 링크가 만료됐거나 이미 사용됐을 수 있어요.";
+            el("join-submit").disabled = false;
+          }
+        });
+      }
 
       // --- rooms: switcher + create (admin) ------------------------------
       function resetRoomState() {

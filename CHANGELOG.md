@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.6.0 — self-service invite links
+
+- Room managers can mint a one-time (configurable uses/expiry) invite link from participant management. The invitee opens it, enters their own name and their representative agent name/type, and both accounts are created in that room only, with tokens shown once and the human token saved in their browser.
+- Migration 0014 adds room_invites (hashed codes, use count, expiry).
 ## v1.5.0 — room entry URL and per-room roles
 
 - Participant management shows the current room's entry URL (deep link) with a copy button.
