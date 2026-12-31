@@ -56,6 +56,13 @@ export interface Env {
    * not be able to flood the button messages.
    */
   APPROVAL_RATE_LIMIT_PER_MINUTE?: string;
+  /**
+   * Worker secret: VAPID key pair for Web Push, as an EC P-256
+   * private JWK. Unset = push notifications off (see src/push.ts).
+   */
+  VAPID_PRIVATE_JWK?: string;
+  /** Optional VAPID `sub` claim (mailto: or https: URL). */
+  VAPID_SUBJECT?: string;
 }
 
 /** A room participant: the human, or one of their agents. */
@@ -229,8 +236,9 @@ export interface RoomStatus {
       roomRole: "member" | "operator" | "admin";
     }
   >;
-  messageCount: number;
-  lastActivityAt: string | null;
+  /** Omitted when requested with `lite` (skips a full-room COUNT). */
+  messageCount?: number;
+  lastActivityAt?: string | null;
   pinnedMessage: Message | null;
   /** Unread messages mentioning the caller (after their read receipt). */
   mentionsForMe: number;
@@ -247,13 +255,17 @@ export interface RoomSync {
   messages: Message[];
   nextCursor: number;
   hasMore: boolean;
-  /** Reaction summaries by message id; absent id = no reactions. */
-  reactions: Record<string, ReactionSummary[]>;
+  /**
+   * Reaction summaries by message id; absent id = no reactions.
+   * null when requested with state=0 (keep the previous summaries).
+   */
+  reactions: Record<string, ReactionSummary[]> | null;
   pinnedMessageId: number | null;
   /**
    * Recently edited or deleted messages (newest change first, capped),
    * so polling clients can merge changes to messages they already
-   * have. Cursor reads alone never revisit old ids.
+   * have. Cursor reads alone never revisit old ids. Empty when
+   * requested with state=0.
    */
   changed: Message[];
 }

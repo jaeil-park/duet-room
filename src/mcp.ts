@@ -21,6 +21,7 @@ import {
 } from "./rooms.js";
 import { uploadFromSource } from "./files.js";
 import { notifyMention } from "./notify.js";
+import { notifyPush } from "./push.js";
 import { dispatchWebhooks } from "./webhooks.js";
 import { dispatchIntegrations } from "./integrations.js";
 import type { Env, Message, Participant, RoomStatus } from "./types.js";
@@ -290,6 +291,7 @@ export function buildMcpServer(
         attachment_ids,
       );
       notifyMention(env, ctx, sent);
+      notifyPush(env, ctx, sent);
       dispatchWebhooks(env, ctx, "message.created", sent);
       dispatchIntegrations(env, ctx, sent);
       return jsonResult({ sent: compact ? compactMessage(sent) : sent });
@@ -366,6 +368,7 @@ export function buildMcpServer(
       if (message === undefined) return jsonResult({ file });
       const sent = await sendMessage(env, participant, room_id, message, reply_to, [file.id]);
       notifyMention(env, ctx, sent);
+      notifyPush(env, ctx, sent);
       dispatchWebhooks(env, ctx, "message.created", sent);
       dispatchIntegrations(env, ctx, sent);
       return jsonResult({ file, sent: compactMessage(sent) });

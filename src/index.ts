@@ -14,9 +14,10 @@
  *   DELETE /api/rooms/:id                 admin: delete room (not lobby)
  *   GET  /api/rooms/:id/messages          for clients that speak plain HTTP
  *   POST /api/rooms/:id/messages          (the Muse client in client/)
- *   GET  /api/rooms/:id/status
+ *   GET  /api/rooms/:id/status            ?lite=1 skips the message COUNT
  *   GET  /api/rooms/:id/sync              incremental poll: new messages
  *                                         + reactions/pin state
+ *                                         (?state=0: new messages only)
  *   GET  /api/rooms/:id/pulse             activity metadata only
  *                                         (counts/last id/sender/mentions/time),
  *                                         gated by the PULSE_KEY secret
@@ -46,6 +47,11 @@
  *   POST /telegram/webhook                Telegram button callbacks
  *                                         (secret-header verified)
  *   GET  /api/me                          who am I (id, kind, isAdmin)
+ *   GET  /api/push/key                    Web Push VAPID public key
+ *   POST/DELETE /api/push/subscribe       store/remove my PushSubscription
+ *   POST /api/push/test                   push a test notification to me
+ *   GET  /manifest.webmanifest, /sw.js,   installable app (src/pwa.ts)
+ *        /icon-192.png, /icon-512.png
  *   GET  /api/participants                admin only: list participants
  *   POST /api/participants                admin only: invite (token once)
  *   PATCH /api/participants/:id           admin or self: rename
@@ -81,6 +87,8 @@ import {
 import { cleanupUnattachedFiles, downloadFile, uploadFile } from "./files.js";
 import { buildMcpServer } from "./mcp.js";
 import { notifyMention } from "./notify.js";
+import { deleteSubscription, notifyPush, saveSubscription, sendTestPush, vapidPublicKey } from "./push.js";
+import { pwaAsset } from "./pwa.js";
 import {
   authorizationServerMetadata,
   authorizePage,
@@ -268,6 +276,22 @@ async function handleApi(
 
   if (parts.length === 2 && parts[1] === "me" && request.method === "GET") {
     return json({ participant });
+  }
+
+  // Web Push (src/push.ts): key, subscribe/unsubscribe, self-test.
+  if (parts[1] === "push") {
+    if (parts.length === 3 && parts[2] === "key" && request.method === "GET") {
+      return json({ publicKey: vapidPublicKey(env) });
+    }
+    if (parts.length === 3 && parts[2] === "subscribe" && request.method === "POST") {
+      return json(await saveSubscription(env, participant, await readJsonBody(request)));
+    }
+    if (parts.length === 3 && parts[2] === "subscribe" && request.method === "DELETE") {
+      return json(await deleteSubscription(env, participant, await readJsonBody(request)));
+    }
+    if (parts.length === 3 && parts[2] === "test" && request.method === "POST") {
+      return json(await sendTestPush(env, participant));
+    }
   }
 
   if (parts.length === 2 && parts[1] === "approvals") {
@@ -640,6 +664,7 @@ async function handleApi(
         attachmentIds,
       );
       notifyMention(env, ctx, sent);
+      notifyPush(env, ctx, sent);
       dispatchWebhooks(env, ctx, "message.created", sent);
       dispatchIntegrations(env, ctx, sent);
       return json({ sent }, 201);
@@ -656,7 +681,11 @@ async function handleApi(
       return json({ file: uploaded }, 201);
     }
     if (action === "status" && request.method === "GET") {
-      return json(await roomStatus(env, participant, roomId));
+      return json(
+        await roomStatus(env, participant, roomId, {
+          lite: url.searchParams.get("lite") === "1",
+        }),
+      );
     }
     if (action === "sync" && request.method === "GET") {
       return json(
@@ -666,6 +695,7 @@ async function handleApi(
           roomId,
           Number(url.searchParams.get("since") ?? 0),
           Number(url.searchParams.get("limit") ?? 200),
+          { state: url.searchParams.get("state") !== "0" },
         ),
       );
     }
@@ -825,6 +855,12 @@ export default {
     if (url.pathname === "/oauth/token" && request.method === "POST") {
       return tokenEndpoint(env, request);
     }
+
+    const asset =
+      request.method === "GET" || request.method === "HEAD"
+        ? pwaAsset(url.pathname)
+        : null;
+    if (asset) return asset;
 
     if (url.pathname === "/health") {
       return json({ ok: true, service: "duet-room", version: VERSION });

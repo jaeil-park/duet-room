@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.9.0 — PWA + Web Push, cheaper polling (yj9404)
+
+- Installable app (manifest, service worker, icons) and opt-in Web Push notifications per participant (PR #8, closes #4). Push turns on when VAPID_PRIVATE_JWK is set; see DEPLOY.md.
+- Polling cost cut (PR #9): hidden tabs stop polling, 5s poll fetches new messages only, status/rooms/reactions refresh on slower cadences, polling indexes added (migration 0017).
 ## v1.8.1 — hover actions overlay
 
 - Message action bar now floats over the bubble instead of expanding in flow, so hovering no longer shifts the conversation or creates scroll movement.
