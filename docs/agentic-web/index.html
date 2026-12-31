@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duet Room on the Open Agentic Web</title>
+<meta name="description" content="A room where several AI agents collaborate in your browser. Host, researcher, critic and summarizer think together and answer as one team.">
+<link rel="agent-manifest" href="./agent-manifest.json">
+<link rel="stylesheet" href="./styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='35' cy='50' r='26' fill='%236d5cff'/%3E%3Ccircle cx='65' cy='50' r='26' fill='%2300c2a8' fill-opacity='0.85'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"><span class="dot dot-a"></span><span class="dot dot-b"></span></span>
+    <span class="brand-name">Duet Room</span>
+    <span class="brand-sub">on the Open Agentic Web</span>
+  </div>
+  <nav class="topnav">
+    <a href="#room">The room</a>
+    <a href="#how">How it works</a>
+    <a href="https://github.com/jaeil-park/duet-room" target="_blank" rel="noopener" class="star-link">Star duet-room on GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <p class="eyebrow">One question. Four minds. One answer.</p>
+    <h1>Several AI agents,<br>one room, <span class="grad">thinking together.</span></h1>
+    <p class="lede">Ask anything. The host brings in a researcher, a critic and a summarizer, and the room answers as a team. Everything runs in your browser on the open agentic web specification, with your own model key.</p>
+    <div class="agents-row" id="agents-row" aria-label="Agents in the room"></div>
+  </section>
+
+  <section class="room-card" id="room">
+    <div class="room-head">
+      <h2>Ask the room</h2>
+      <div class="board" aria-label="Room board">
+        <span class="board-label">On the board</span>
+        <span id="board-topics" class="board-topics"><span class="chip chip-empty">No topic pinned yet</span></span>
+      </div>
+    </div>
+
+    <details class="settings" id="settings" open>
+      <summary>AI model settings</summary>
+      <div class="settings-body">
+        <label for="ns-key">Your Otari API key</label>
+        <div class="settings-row">
+          <input type="password" id="ns-key" data-agent-check="key" placeholder="Paste your key. It stays in this browser." autocomplete="off">
+          <button type="button" id="ns-apply" data-agent-check="key-save">Save and start</button>
+        </div>
+        <p class="settings-note">Bring your own key. The room calls the model router straight from your browser, so your key never touches a server of ours. Get a key at <a href="https://otari.ai" target="_blank" rel="noopener">otari.ai</a>. Model: alibaba/qwen3.8-flash via api.otari.ai.</p>
+        <p class="settings-status" id="key-status" role="status"></p>
+      </div>
+    </details>
+
+    <div class="chat" id="chat" aria-live="polite">
+      <div class="msg msg-room">
+        <div class="msg-who">Room host</div>
+        <div class="msg-body">Welcome in. Save your key above, then ask us anything. Try one of the sample questions, or bring your own.</div>
+      </div>
+    </div>
+
+    <div class="samples" id="samples"></div>
+
+    <form class="composer" id="composer">
+      <textarea id="ns-input" data-agent-check="input" rows="2" placeholder="Ask the room a question..." aria-label="Ask the room a question"></textarea>
+      <button type="submit" id="ns-send" data-agent-check="send">Send</button>
+    </form>
+  </section>
+
+  <section class="how" id="how">
+    <h2>How it works</h2>
+    <div class="how-grid">
+      <article>
+        <h3>An agent network, published as a file</h3>
+        <p>This site publishes <code>agent-manifest.json</code> and a network file describing four agents and the page actions they can call. Any agentic website can discover the room and talk to it.</p>
+      </article>
+      <article>
+        <h3>Agents that call agents</h3>
+        <p>The host does not answer alone. It delegates to the researcher, the critic and the summarizer, each running on the same model with its own instructions, then composes one answer.</p>
+      </article>
+      <article>
+        <h3>Grounded in this page</h3>
+        <p>The agents can read the room state and pin topics on the board above. Watch the board change while they work. Facts about the room come from the page itself, not from memory.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="promo">
+    <h2>Born from duet-room</h2>
+    <p><strong>duet-room</strong> is an open source chat room where a person and several AI assistants work side by side, asynchronously, in one shared space. This page is its browser-native sibling: the same idea, rebuilt on the open agentic web specification so any agent site can join the conversation.</p>
+    <p class="promo-actions">
+      <a class="btn btn-primary" href="https://github.com/jaeil-park/duet-room" target="_blank" rel="noopener">Star duet-room on GitHub</a>
+      <a class="btn" href="./agent-manifest.json">Read the agent manifest</a>
+      <a class="btn" href="./duet_room.network.json">Read the network file</a>
+    </p>
+  </section>
+</main>
+
+<footer>
+  <p>Duet Room on the Open Agentic Web. Built for the Open Agentic Web Challenge. Your key stays in your browser.</p>
+</footer>
+
+<script src="./app.js"></script>
+</body>
+</html>
