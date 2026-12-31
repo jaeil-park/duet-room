@@ -3999,9 +3999,23 @@ const CHAT_PAGE = `<!doctype html>
         for (var i = 0; i < a.length; i++) if (a[i] !== bytes[i]) return false;
         return true;
       }
+      // Turning notifications off is per browser. The site keeps its
+      // permission afterwards, so remember the choice here; otherwise the
+      // next page load would silently subscribe again.
+      var PUSH_OFF_KEY = "duet-room-push-off";
+      function pushTurnedOff() {
+        try { return localStorage.getItem(PUSH_OFF_KEY) === "1"; }
+        catch (error) { return false; }
+      }
+      function rememberPushOff(off) {
+        try {
+          if (off) localStorage.setItem(PUSH_OFF_KEY, "1");
+          else localStorage.removeItem(PUSH_OFF_KEY);
+        } catch (error) { /* lasts until reload */ }
+      }
       function setPushLabel(state) {
         pushBtnEl.dataset.state = state;
-        pushBtnEl.textContent = state === "on" ? "알림 테스트"
+        pushBtnEl.textContent = state === "on" ? "알림 끄기"
           : state === "blocked" ? "알림 차단됨" : "알림 켜기";
       }
       async function ensurePushSubscription(askPermission) {
@@ -4027,10 +4041,27 @@ const CHAT_PAGE = `<!doctype html>
           sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: serverKey });
         }
         await api("/api/push/subscribe", { method: "POST", body: JSON.stringify(sub.toJSON()) });
+        rememberPushOff(false);
         return "on";
       }
+      // Drops this browser's subscription on both sides. Either one is
+      // enough to stop notifications (the Worker deletes a row once the
+      // push service reports it gone), so only fail when both did.
+      async function turnOffPush() {
+        var reg = swReady ? await swReady : null;
+        var sub = reg ? await reg.pushManager.getSubscription() : null;
+        if (sub) {
+          var removed = await api("/api/push/subscribe", {
+            method: "DELETE", body: JSON.stringify({ endpoint: sub.endpoint })
+          }).then(function () { return true; }, function () { return false; });
+          var unsubscribed = await sub.unsubscribe().catch(function () { return false; });
+          if (!removed && !unsubscribed) throw new Error("알림을 끄지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+        }
+        rememberPushOff(true);
+        return "off";
+      }
       function syncPush() {
-        if (!pushSupported || !token) return;
+        if (!pushSupported || !token || pushTurnedOff()) return;
         ensurePushSubscription(false).then(setPushLabel).catch(function () {});
       }
       // iPhone/iPad (iOS 16.4+) only offer Web Push to a page added to the
@@ -4054,6 +4085,10 @@ const CHAT_PAGE = `<!doctype html>
         }
         pushBtnEl.disabled = true;
         try {
+          if (pushBtnEl.dataset.state === "on") {
+            setPushLabel(await turnOffPush());
+            return;
+          }
           var state = await ensurePushSubscription(true);
           setPushLabel(state);
           if (state === "on") {

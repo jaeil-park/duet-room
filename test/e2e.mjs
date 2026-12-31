@@ -281,6 +281,21 @@ try {
   const health = await fetch(`${BASE}/health`).then((r) => r.json());
   check("health reports version 1.9.0", health.ok === true && health.version === "1.9.0");
 
+  // Turning notifications off: the header button toggles, the choice
+  // survives a reload, and dropping a subscription needs no secret.
+  check("chat page can turn notifications off and remembers it",
+    homeHtml.includes("알림 끄기") &&
+      homeHtml.includes("async function turnOffPush()") &&
+      homeHtml.includes("!token || pushTurnedOff()) return;"));
+  const pushOff = await rest(TOKENS.user, "/api/push/subscribe", {
+    method: "DELETE",
+    body: JSON.stringify({ endpoint: "https://fcm.googleapis.com/fcm/send/x" }),
+  });
+  check("push unsubscribe succeeds even when nothing is stored",
+    pushOff.status === 200 && pushOff.data.ok === true);
+  const pushOffBad = await rest(TOKENS.user, "/api/push/subscribe", { method: "DELETE", body: "{}" });
+  check("push unsubscribe without an endpoint is rejected (400)", pushOffBad.status === 400);
+
   console.log("\n--- conversation transcript ---");
 
   // 1. The human opens the room over REST.
