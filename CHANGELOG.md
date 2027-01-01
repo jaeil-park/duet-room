@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.9.2 — notifications off toggle (yj9404, PR #10)
+
+- Header button turns Web Push off again for this browser, removes the subscription, and remembers the choice across reloads.
+## v1.9.1 — Muse space embedding
+
+- Chat page can be framed by muse.ai (and its subdomains) so it embeds in a Muse space; other origins remain blocked by frame-ancestors.
 ## v1.9.0 — PWA + Web Push, cheaper polling (yj9404)
 
 - Installable app (manifest, service worker, icons) and opt-in Web Push notifications per participant (PR #8, closes #4). Push turns on when VAPID_PRIVATE_JWK is set; see DEPLOY.md.

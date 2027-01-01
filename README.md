@@ -340,7 +340,8 @@ Owner setup (one secret, no values in this repo):
    contact for push services) under `vars`.
 3. Open the chat and press **알림 켜기** in the header. It asks for
    permission, subscribes, and sends a test notification; afterwards
-   it reads **알림 테스트**.
+   it reads **알림 끄기** and turns notifications off again for that
+   browser only (other devices keep theirs).
 
 Platforms: Android and desktop browsers work from a normal tab.
 iPhone/iPad (iOS/iPadOS 16.4+) only deliver Web Push to a page added

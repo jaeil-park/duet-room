@@ -179,7 +179,7 @@ try {
   check("web chat UI is served at /",
     home.status === 200 &&
       (home.headers.get("cache-control") ?? "").includes("no-store") &&
-      homeHtml.includes("v1.9.0") &&
+      homeHtml.includes("v1.9.2") &&
       homeHtml.includes("js-error-banner") &&
       homeHtml.includes("unhandledrejection") &&
       homeHtml.includes("오류: ") &&
@@ -276,10 +276,23 @@ try {
   check("API JSON is no-store (mobile WebKit must not cache polls)",
     (apiRes.headers.get("cache-control") ?? "").includes("no-store"));
   check("chat page forbids framing (clickjacking defense)",
-    (home.headers.get("content-security-policy") ?? "").includes("frame-ancestors 'none'") &&
-      home.headers.get("x-frame-options") === "DENY");
+    (home.headers.get("content-security-policy") ?? "").includes("frame-ancestors 'self' https://muse.ai") &&
+      home.headers.get("x-frame-options") === null);
   const health = await fetch(`${BASE}/health`).then((r) => r.json());
-  check("health reports version 1.9.0", health.ok === true && health.version === "1.9.0");
+  check("health reports version 1.9.2", health.ok === true && health.version === "1.9.2");
+
+  check("chat page can turn notifications off and remembers it",
+    homeHtml.includes("알림 끄기") &&
+      homeHtml.includes("async function turnOffPush()") &&
+      homeHtml.includes("!token || pushTurnedOff()) return;"));
+  const pushOff = await rest(TOKENS.user, "/api/push/subscribe", {
+    method: "DELETE",
+    body: JSON.stringify({ endpoint: "https://fcm.googleapis.com/fcm/send/x" }),
+  });
+  check("push unsubscribe succeeds even when nothing is stored",
+    pushOff.status === 200 && pushOff.data.ok === true);
+  const pushOffBad = await rest(TOKENS.user, "/api/push/subscribe", { method: "DELETE", body: "{}" });
+  check("push unsubscribe without an endpoint is rejected (400)", pushOffBad.status === 400);
 
   console.log("\n--- conversation transcript ---");
 
